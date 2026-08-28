@@ -30,7 +30,7 @@ export default function Arena() {
   const [revealedWinner, setRevealedWinner] = useState<"model_a" | "model_b" | "tie" | null>(null);
   const [, navigate] = useLocation();
   const arenaModels = useMemo(
-    () => (models as any[]).filter((model) => model.family !== "cloud" && !model.name.toLowerCase().includes("embed")),
+    () => (models as any[]).filter((model) => model.isInstalled !== false && !model.name.toLowerCase().includes("embed")),
     [models],
   );
 

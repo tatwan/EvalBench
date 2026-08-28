@@ -24,6 +24,7 @@ class ModelOut(CamelModel):
     params: Optional[str] = None
     quantization: Optional[str] = None
     size_gb: Optional[float] = None
+    is_installed: bool = True
 
 
 # --- Eval Runs ---

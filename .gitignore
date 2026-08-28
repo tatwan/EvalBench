@@ -60,3 +60,13 @@ audit/
 .local/
 docs/
 runs.json
+
+# Agent operational knowledge & local notes (Local Only)
+.agents/
+.AGENTS.md
+.AGENT_LOG.md
+.ARCHITECTURE.md
+.AUDIT.md
+.CURRENT_STATE.md
+.FUTURE_PLAN.md
+final_task_list.md

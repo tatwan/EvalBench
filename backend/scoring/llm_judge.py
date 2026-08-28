@@ -278,3 +278,46 @@ def evaluate_with_llm(db: Session, metric_name: str, input_text: str, output_tex
         
     except Exception as e:
         return 0.0, f"Judge API Error: {str(e)}"
+
+
+async def async_generate_model_output(db: Session, model_name: str, prompt: str) -> dict:
+    """Generate text output for either a local Ollama model or a configured cloud provider model."""
+    provider, invocation_model = _provider_for_model(model_name)
+    if provider == "ollama":
+        from backend.services.ollama import generate as ollama_generate
+        return await ollama_generate(model_name, prompt)
+
+    client, model, anthropic_client, setup_error = get_model_client(db, model_name)
+    if setup_error:
+        return {"ok": False, "error": setup_error}
+
+    try:
+        import asyncio
+        loop = asyncio.get_running_loop()
+        if anthropic_client:
+            def _call_anthropic():
+                resp = anthropic_client.messages.create(
+                    model=model,
+                    max_tokens=1024,
+                    messages=[{"role": "user", "content": prompt}],
+                )
+                return resp.content[0].text if resp.content else ""
+            response_text = await loop.run_in_executor(None, _call_anthropic)
+            return {"ok": True, "response": response_text}
+        elif client:
+            def _call_openai():
+                resp = _chat_completion_with_fallback(
+                    client,
+                    model=model,
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=0.7,
+                    max_output_tokens=1024,
+                )
+                return resp.choices[0].message.content if resp.choices else ""
+            response_text = await loop.run_in_executor(None, _call_openai)
+            return {"ok": True, "response": response_text}
+        else:
+            return {"ok": False, "error": "No model client available."}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+

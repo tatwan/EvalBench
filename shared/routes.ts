@@ -23,6 +23,7 @@ export const ModelSchema = z.object({
   params: z.string().nullable().optional(),
   quantization: z.string().nullable().optional(),
   sizeGb: z.number().nullable().optional(),
+  isInstalled: z.boolean().optional().default(true),
 });
 
 export const EvalRunConfigSchema = z.object({

@@ -7,7 +7,8 @@ from backend.schemas import (
     LeaderboardEntry, ModelOut, EloRatingOut,
 )
 from backend.services import storage
-from backend.services.ollama import generate
+from backend.services.ollama import list_models
+from backend.scoring.llm_judge import async_generate_model_output
 
 router = APIRouter(prefix="/api/arena", tags=["arena"])
 
@@ -40,19 +41,21 @@ async def get_matchup(
     if model_a_id is not None and model_b_id is not None:
         pair = storage.get_model_pair_by_ids(db, model_a_id, model_b_id)
     else:
-        pair = storage.get_random_model_pair(db)
+        ollama_models = await list_models()
+        installed_names = {m.get("name", "") for m in (ollama_models or [])} if ollama_models is not None else None
+        pair = storage.get_random_model_pair(db, installed_names=installed_names)
     if not pair:
         raise HTTPException(
             status_code=400,
-            detail="Need two distinct non-embedding models. Run model discovery first.",
+            detail="Need at least two installed models for Arena battles. Run model discovery or pull another model in Ollama.",
         )
     model_a, model_b = pair
     prompt = (prompt or "").strip() or random.choice(ARENA_PROMPTS)
 
     # Run both generations concurrently for speed
     result_a, result_b = await asyncio.gather(
-        generate(model_a.name, prompt),
-        generate(model_b.name, prompt),
+        async_generate_model_output(db, model_a.name, prompt),
+        async_generate_model_output(db, model_b.name, prompt),
     )
 
     def format_output(result: dict, model_name: str) -> str:

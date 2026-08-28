@@ -728,3 +728,27 @@ def test_rag_metrics_include_rationale():
     assert score["context_relevance"]["score"] == 0.75
     assert "Justification:" in str(score["context_relevance"]["rationale"])
     assert score["faithfulness"]["score"] == 0.75
+
+
+def test_get_models_includes_is_installed_flag(client, db):
+    model = db_models.Model(name="test-custom-model", family="llama")
+    db.add(model)
+    db.commit()
+    db.refresh(model)
+
+    response = client.get("/api/models")
+    assert response.status_code == 200
+    payload = response.json()
+    matched = [m for m in payload if m["id"] == model.id]
+    assert len(matched) == 1
+    assert "isInstalled" in matched[0]
+    # Since test-custom-model is not in local mock Ollama, it should be False
+    assert matched[0]["isInstalled"] is False
+
+
+def test_sqlite_pragmas_on_connection(db):
+    from sqlalchemy import text
+    result = db.execute(text("PRAGMA journal_mode")).scalar()
+    # In SQLite WAL mode, journal_mode returns 'wal' or 'memory' in in-memory test setups
+    assert result in ("wal", "memory")
+

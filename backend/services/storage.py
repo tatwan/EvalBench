@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_
 from backend import models as db_models
@@ -74,11 +74,18 @@ def upsert_models_from_ollama(db: Session, ollama_models: list[dict]) -> list[db
 
 # ─── Arena ────────────────────────────────────────────────
 
-def get_random_model_pair(db: Session) -> tuple[db_models.Model, db_models.Model] | None:
-    models = db.query(db_models.Model).filter(
+def get_random_model_pair(db: Session, installed_names: set[str] | None = None) -> tuple[db_models.Model, db_models.Model] | None:
+    query = db.query(db_models.Model).filter(
         ~db_models.Model.name.ilike("%embed%"),
-        or_(db_models.Model.family.is_(None), db_models.Model.family != "cloud"),
-    ).order_by(func.random()).limit(2).all()
+    )
+    if installed_names is not None:
+        query = query.filter(
+            or_(
+                db_models.Model.family == "cloud",
+                db_models.Model.name.in_(installed_names),
+            )
+        )
+    models = query.order_by(func.random()).limit(2).all()
     if len(models) < 2:
         return None
     return models[0], models[1]
@@ -103,8 +110,6 @@ def get_model_pair_by_ids(
     model_b = model_map.get(model_b_id)
     if not model_a or not model_b:
         return None
-    if model_a.family == "cloud" or model_b.family == "cloud":
-        return None
     if "embed" in model_a.name.lower() or "embed" in model_b.name.lower():
         return None
     return model_a, model_b
@@ -122,7 +127,7 @@ def record_arena_battle(
         model_b_id=model_b_id,
         prompt=prompt,
         winner=winner,
-        timestamp=datetime.utcnow(),
+        timestamp=datetime.now(timezone.utc),
     )
     db.add(battle)
     db.commit()
@@ -166,8 +171,8 @@ def _update_elo(db: Session, model_a_id: int, model_b_id: int, winner: str):
     elo_b.rating = round(elo_b.rating + _dynamic_k(elo_b.games_played) * (actual_b - expected_b))
     elo_a.games_played += 1
     elo_b.games_played += 1
-    elo_a.last_updated = datetime.utcnow()
-    elo_b.last_updated = datetime.utcnow()
+    elo_a.last_updated = datetime.now(timezone.utc)
+    elo_b.last_updated = datetime.now(timezone.utc)
     db.commit()
 
 
@@ -192,7 +197,7 @@ def create_eval_run(db: Session, config: dict) -> db_models.EvalRun:
     run = db_models.EvalRun(
         config_json=config,
         status="pending",
-        timestamp=datetime.utcnow(),
+        timestamp=datetime.now(timezone.utc),
     )
     db.add(run)
     db.commit()

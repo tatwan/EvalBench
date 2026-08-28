@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useModels } from "@/hooks/use-models";
-import { useCreateEvalRun, useEvalRuns } from "@/hooks/use-eval";
+import { useCreateEvalRun, useEvalRuns, useAllEvalResults } from "@/hooks/use-eval";
 import { useDatasets } from "@/hooks/use-datasets";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -58,56 +58,56 @@ const TASK_TYPES: Array<{
     icon: MessageCircleQuestion,
     desc: "Factual accuracy and extraction from provided context.",
     tests: "Answer accuracy, span extraction, and grounding.",
-    goal: "Return the exact correct answer with minimal noise.",
-    metrics: ["Exact Match", "Token F1", "Tokens/sec", "LLM Relevance"],
+    goal: "Provide precise, truthful answers grounded in context.",
+    metrics: ["Exact Match", "Token F1", "Tokens/sec", "LLM Correctness"],
     datasetHint: "EvalBench QA v1",
     datasetLabel: "EvalBench QA v1",
     usesJudge: true,
   },
   {
     id: "chat",
-    label: "Chat / Generation",
+    label: "General Chat",
     icon: MessageSquare,
-    desc: "Diversity, fluency, and quality of open-ended responses.",
-    tests: "Conversational quality, coherence, and safety.",
-    goal: "Respond naturally and helpfully in open-ended tasks.",
-    metrics: ["Distinct-1", "Distinct-2", "Tokens/sec", "LLM Fluency", "LLM Coherence"],
-    datasetHint: "",
-    datasetLabel: "",
+    desc: "Conversational fluency, tone, and user instruction-following.",
+    tests: "Fluency, coherence, helpfulness, and safety.",
+    goal: "Engaging and contextually appropriate conversational responses.",
+    metrics: ["Distinct-1", "Distinct-2", "Tokens/sec", "LLM Coherence", "LLM Fluency"],
+    datasetHint: "EvalBench Chat v1",
+    datasetLabel: "EvalBench Chat v1",
     usesJudge: true,
   },
   {
     id: "translation",
     label: "Translation",
     icon: Languages,
-    desc: "Faithful translation quality for parallel source-target text.",
-    tests: "N-gram overlap, character overlap, and fluency.",
-    goal: "Produce accurate translations that preserve meaning and wording.",
-    metrics: ["BLEU", "chrF", "METEOR", "Tokens/sec"],
+    desc: "Multilingual translation accuracy and fluency across language pairs.",
+    tests: "Translation precision, fluency, and semantic preservation.",
+    goal: "Faithful translation without distortion or hallucination.",
+    metrics: ["BLEU", "CHRF", "ROUGE-L", "Tokens/sec"],
     datasetHint: "EvalBench Translation v1",
     datasetLabel: "EvalBench Translation v1",
     usesJudge: false,
   },
   {
     id: "knowledge",
-    label: "Knowledge / MMLU",
+    label: "Knowledge & MCQA",
     icon: BookOpen,
-    desc: "Academic knowledge across professional domains.",
-    tests: "Breadth of factual knowledge, benchmark recall, and commonsense disambiguation.",
-    goal: "Score well across standardized subject and commonsense benchmarks.",
-    metrics: ["Exact Match", "Token F1", "Tokens/sec", "LLM Relevance"],
+    desc: "Multiple-choice accuracy across academic and reasoning domains.",
+    tests: "Option matching accuracy and strict answer formatting.",
+    goal: "Select the correct multiple-choice letter consistently.",
+    metrics: ["Exact Match", "Tokens/sec"],
     datasetHint: "EvalBench MMLU (Subset)",
     datasetLabel: "EvalBench MMLU (Subset)",
-    usesJudge: true,
+    usesJudge: false,
   },
   {
     id: "embedding",
     label: "Embeddings / Retrieval",
     icon: Network,
-    desc: "Semantic search and similarity for retrieval tasks.",
-    tests: "Nearest-neighbor ranking, semantic similarity, recall.",
-    goal: "Embed queries so relevant docs rank at the top.",
-    metrics: ["Cosine Sim", "Recall@1", "Recall@3", "MRR", "NDCG"],
+    desc: "Evaluate text embeddings for semantic similarity and retrieval ranking.",
+    tests: "Cosine similarity calibration, Recall@k, and NDCG on query-document pairs.",
+    goal: "Higher cosine similarity for semantic matches; higher Recall/NDCG for retrieval.",
+    metrics: ["Cosine Sim", "Recall@1", "Recall@3", "NDCG"],
     datasetHint: "EvalBench Embeddings v1",
     datasetLabel: "EvalBench Embeddings v1",
     usesJudge: false,
@@ -116,17 +116,17 @@ const TASK_TYPES: Array<{
     id: "code",
     label: "Code Generation",
     icon: Code2,
-    desc: "Functional correctness via code execution sandbox.",
-    tests: "Correctness, edge cases, and code reliability.",
-    goal: "Generate code that passes tests on first try.",
-    metrics: ["ROUGE-1", "Distinct-1", "Pass@1", "Pass@3", "Tokens/sec"],
+    desc: "Functional correctness of generated Python code against test suites.",
+    tests: "Pass@k execution in a sandboxed subprocess.",
+    goal: "Generate runnable code that satisfies all unit tests.",
+    metrics: ["Pass@1", "Tokens/sec"],
     datasetHint: "EvalBench HumanEval (Subset)",
     datasetLabel: "EvalBench HumanEval (Subset)",
     usesJudge: false,
   },
   {
     id: "reasoning",
-    label: "Reasoning / Math",
+    label: "Reasoning & Math",
     icon: BrainCircuit,
     desc: "Problem-solving and chain-of-thought evaluation.",
     tests: "Multi-step reasoning and mathematical accuracy.",
@@ -211,6 +211,7 @@ export default function EvalWizard() {
   const { data: models = [], isLoading: modelsLoading } = useModels();
   const { data: datasets = [] } = useDatasets();
   const { data: runs = [] } = useEvalRuns();
+  const { data: results = [] } = useAllEvalResults();
   const createRun = useCreateEvalRun();
   const { data: settingsRaw = [] } = useQuery<any[]>({ queryKey: ["/api/settings"] });
   const { data: evalModelGroups = {} } = useQuery<Record<string, Array<{ id: string; label: string; capabilities: string[] }>>>({
@@ -250,11 +251,29 @@ export default function EvalWizard() {
     });
   }, [availableCloudModels, activeJudgeModel, allowedEvalProviders, allowedEvalModels, selectedTaskType]);
 
-  const filteredModels = (models as any[]).filter((model) => {
-    const isEmbed = model.name?.toLowerCase().includes("embed");
-    if (selectedTaskType === "embedding") return isEmbed;
-    return !isEmbed;
-  });
+  const evalCountByModel = useMemo(() => {
+    const counts = new Map<number, Set<number>>();
+    (results as any[]).forEach((r) => {
+      if (!counts.has(r.modelId)) counts.set(r.modelId, new Set());
+      counts.get(r.modelId)!.add(r.runId);
+    });
+    const map: Record<number, number> = {};
+    counts.forEach((runSet, modelId) => {
+      map[modelId] = runSet.size;
+    });
+    return map;
+  }, [results]);
+
+  const filteredModels = useMemo(() => {
+    const list = (models as any[]).filter((model) => {
+      // Only include installed models in the Eval Wizard
+      if (model.isInstalled === false) return false;
+      const isEmbed = model.name?.toLowerCase().includes("embed");
+      if (selectedTaskType === "embedding") return isEmbed;
+      return !isEmbed;
+    });
+    return list.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+  }, [models, selectedTaskType]);
 
   const selectedTask = TASK_TYPES.find((t) => t.id === selectedTaskType);
   const selectedDataset = (datasets as any[]).find((d) => d.id === selectedDatasetId);
@@ -563,25 +582,43 @@ export default function EvalWizard() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {filteredModels.map((model) => {
                 const isSelected = selectedModels.includes(model.id);
+                const evalCount = evalCountByModel[model.id] ?? 0;
                 return (
                   <div
                     key={model.id}
-                    onClick={() => setSelectedModels((prev) =>
-                      prev.includes(model.id) ? prev.filter((m) => m !== model.id) : [...prev, model.id]
-                    )}
+                    onClick={() =>
+                      setSelectedModels((prev) =>
+                        prev.includes(model.id) ? prev.filter((m) => m !== model.id) : [...prev, model.id]
+                      )
+                    }
                     className={clsx(
-                      "p-4 rounded-xl border cursor-pointer transition-all bg-card shadow-soft flex items-start gap-4",
+                      "p-4 rounded-xl border transition-all bg-card shadow-soft flex items-start gap-4 cursor-pointer",
                       isSelected ? "border-violet-400 bg-violet-50" : "border-border hover:border-violet-300"
                     )}
                   >
-                    <div className={clsx("mt-1 h-5 w-5 rounded border flex items-center justify-center", isSelected ? "bg-violet-600 border-violet-600 text-white" : "border-border")}>
+                    <div className={clsx(
+                      "mt-1 h-5 w-5 rounded border flex items-center justify-center",
+                      isSelected ? "bg-violet-600 border-violet-600 text-white" : "border-border"
+                    )}>
                       {isSelected && <Check className="w-3.5 h-3.5" />}
                     </div>
-                    <div>
-                      <h4 className="font-semibold font-mono">{model.name}</h4>
-                      <div className="flex gap-2 mt-2">
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="font-semibold font-mono text-sm">{model.name}</h4>
+                        {evalCount === 0 ? (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                            New &bull; Never evaluated
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200">
+                            {evalCount} eval{evalCount === 1 ? "" : "s"}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 mt-2">
                         {model.family && <Badge variant="secondary" className="text-[10px] py-0">{model.family}</Badge>}
                         {model.params && <Badge variant="outline" className="text-[10px] py-0">{model.params}</Badge>}
+                        {model.quantization && <Badge variant="outline" className="text-[10px] py-0">{model.quantization}</Badge>}
                       </div>
                     </div>
                   </div>

@@ -75,6 +75,7 @@ export default function Models() {
   const [paramFilter, setParamFilter] = useState<ParamPresetKey>("all");
   const [familyFilter, setFamilyFilter] = useState("all");
   const [quantizationFilter, setQuantizationFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "installed" | "archived">("all");
   const [, navigate] = useLocation();
 
   const eloMap = useMemo(() => {
@@ -160,6 +161,14 @@ export default function Models() {
     return (models as any[]).filter((model) => model.family !== "cloud");
   }, [models]);
 
+  const installedLocalCount = useMemo(() => {
+    return localModels.filter((m) => m.isInstalled !== false).length;
+  }, [localModels]);
+
+  const archivedLocalCount = useMemo(() => {
+    return localModels.filter((m) => m.isInstalled === false).length;
+  }, [localModels]);
+
   const comparisonModels = useMemo(() => {
     return (models as any[]).filter((model) => model.family === "cloud");
   }, [models]);
@@ -190,7 +199,12 @@ export default function Models() {
   }, [localModels]);
 
   const filteredLocalModels = useMemo(() => {
-    return localModels.filter((model) => {
+    const list = localModels.filter((model) => {
+      const isInstalled = model.isInstalled !== false;
+      const matchesStatus =
+        statusFilter === "all" ||
+        (statusFilter === "installed" && isInstalled) ||
+        (statusFilter === "archived" && !isInstalled);
       const paramCount = parseParamCount(model.params);
       const specialties = deriveSpecialties(model.name, model.family);
       const matchesParam = matchesParamPreset(paramCount, paramFilter);
@@ -198,9 +212,15 @@ export default function Models() {
       const matchesSpecialty = specialtyFilter === "all" || specialties.includes(specialtyFilter);
       const matchesFamily = familyFilter === "all" || model.family === familyFilter;
       const matchesQuantization = quantizationFilter === "all" || model.quantization === quantizationFilter;
-      return matchesParam && matchesSize && matchesSpecialty && matchesFamily && matchesQuantization;
+      return matchesStatus && matchesParam && matchesSize && matchesSpecialty && matchesFamily && matchesQuantization;
     });
-  }, [localModels, paramFilter, sizeFilter, specialtyFilter, familyFilter, quantizationFilter]);
+    return list.sort((a, b) => {
+      const aInst = a.isInstalled !== false ? 1 : 0;
+      const bInst = b.isInstalled !== false ? 1 : 0;
+      if (aInst !== bInst) return bInst - aInst;
+      return (a.name || "").localeCompare(b.name || "");
+    });
+  }, [localModels, statusFilter, paramFilter, sizeFilter, specialtyFilter, familyFilter, quantizationFilter]);
 
   const embeddingModels = useMemo(() => {
     return (models as any[]).filter((model) => model.family !== "cloud" && deriveSpecialties(model.name, model.family).includes("embedding"));
@@ -223,13 +243,14 @@ export default function Models() {
 
   const activeLocalFilterCount = useMemo(() => {
     let count = 0;
+    if (statusFilter !== "all") count += 1;
     if (paramFilter !== "all") count += 1;
     if (sizeFilter !== "all") count += 1;
     if (specialtyFilter !== "all") count += 1;
     if (familyFilter !== "all") count += 1;
     if (quantizationFilter !== "all") count += 1;
     return count;
-  }, [paramFilter, sizeFilter, specialtyFilter, familyFilter, quantizationFilter]);
+  }, [statusFilter, paramFilter, sizeFilter, specialtyFilter, familyFilter, quantizationFilter]);
 
   const handleEmbeddingEval = () => {
     if (embeddingModelIds.length === 0) {
@@ -266,7 +287,7 @@ export default function Models() {
         <div>
           <h1 className="text-2xl font-extrabold">Models</h1>
           <p className="text-sm text-muted-foreground">
-            {localModels.length} local model{localModels.length === 1 ? "" : "s"} ready for local-first evaluation
+            {installedLocalCount} installed in Ollama &bull; {archivedLocalCount} archived from past runs
           </p>
           {activeLocalFilterCount > 0 ? (
             <p className="text-xs text-muted-foreground mt-1">
@@ -275,7 +296,7 @@ export default function Models() {
           ) : null}
           {comparisonModels.length > 0 ? (
             <p className="text-xs text-muted-foreground mt-1">
-              {comparisonModels.length} model{comparisonModels.length === 1 ? "" : "s"} captured from benchmark/comparison runs live below the local catalog.
+              {comparisonModels.length} cloud comparison model{comparisonModels.length === 1 ? "" : "s"} available below the local catalog.
             </p>
           ) : null}
           {ollamaStatus && (
@@ -324,6 +345,19 @@ export default function Models() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
             <div className="text-xs font-semibold text-muted-foreground">Filter</div>
+            <div className="w-[170px] space-y-1">
+              <div className="text-[11px] font-medium text-muted-foreground">Status</div>
+              <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as any)}>
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue placeholder="Status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Models</SelectItem>
+                  <SelectItem value="installed">Installed in Ollama ({installedLocalCount})</SelectItem>
+                  <SelectItem value="archived">Archived ({archivedLocalCount})</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <div className="w-[170px] space-y-1">
               <div className="text-[11px] font-medium text-muted-foreground">Model size</div>
               <Select value={sizeFilter} onValueChange={setSizeFilter}>
@@ -398,6 +432,7 @@ export default function Models() {
               </Select>
             </div>
             <Button variant="ghost" size="sm" className="text-xs" onClick={() => {
+              setStatusFilter("all");
               setParamFilter("all");
               setSizeFilter("all");
               setSpecialtyFilter("all");
@@ -494,9 +529,20 @@ export default function Models() {
                               <div className="text-xs text-muted-foreground">{model.family ?? "Local model"}</div>
                             </div>
                           </div>
-                          {eloMap[model.id] && (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-700">ELO {eloMap[model.id]}</span>
-                          )}
+                          <div className="flex flex-col items-end gap-1">
+                            {model.isInstalled !== false ? (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                Installed
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200" title="Model record preserved from historical runs. Not currently downloaded in Ollama.">
+                                Archived
+                              </span>
+                            )}
+                            {eloMap[model.id] && (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-700">ELO {eloMap[model.id]}</span>
+                            )}
+                          </div>
                         </div>
                         <div className="flex flex-wrap gap-1.5 mb-4">
                           {specialties.map((tag: string) => (
