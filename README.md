@@ -13,7 +13,7 @@
 [![Frontier Compare](https://img.shields.io/badge/Compare-OpenAI%20%7C%20Gemini%20%7C%20Claude%20%7C%20Groq-2563eb)](./README.md)
 [![License](https://img.shields.io/badge/License-MIT-black)](./README.md)
 
-**Status**: v1.0.0 - Local-first eval workbench with trusted runs, optional judge scoring, frontier comparisons, Arena battles, and custom dataset tooling; 3 published releases with canonical changelog in GitHub Releases.
+**Status**: v1.1.0 - Local-first eval workbench with trusted runs, optional judge scoring, frontier comparisons, Arena battles, active/archived model catalog sync, SQLite WAL concurrency hardening, and custom dataset tooling; 4 published releases with canonical changelog in GitHub Releases.
 
 ---
 
@@ -175,10 +175,10 @@ EvalBench computes mean scores and margin of error where supported, and now sepa
 
 ## Public Status
 
-- Stable version: v1.0.0
-- Release history: 3 tagged releases
+- Stable version: v1.1.0
+- Release history: 4 tagged releases
 - Canonical changelog: [GitHub Releases](https://github.com/tatwan/EvalBench/releases)
-- Validation baseline: npm run check and pytest -q
+- Validation baseline: `npm run check` and `pytest -q`
 
 ## Releases
 
