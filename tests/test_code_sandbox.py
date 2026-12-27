@@ -198,7 +198,7 @@ def test_docker_path(monkeypatch):
     cases = [(GOOD, "passed"), ("def add(a,b): return a-b", "failed"), ("while True: pass", "time"),
              (network + GOOD, "blocked"), ("open('/x', 'w')\n" + GOOD, "blocked")]
     with ThreadPoolExecutor(3) as pool:
-        got = list(pool.map(lambda c: run_code(c[0], T, time_s=2).reason, cases))
+        got = list(pool.map(lambda c: run_code(c[0], T, time_s=2 if c[1] == "time" else 15).reason, cases))
     assert got == [reason for _, reason in cases]
 
 

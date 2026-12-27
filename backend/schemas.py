@@ -64,6 +64,7 @@ class EvalRunConfig(CamelModel):
     retry_count: Optional[int] = Field(default=None, ge=0)
     cache_hits: Optional[int] = Field(default=None, ge=0)
     duration_seconds: Optional[float] = Field(default=None, ge=0)
+    bar: Optional[float] = Field(default=None, gt=0, le=1)
     judge_model: Optional[str] = None
     judge_provider: Optional[str] = None
     cancel_requested: Optional[bool] = None
@@ -82,6 +83,7 @@ class EvalRunCreate(CamelModel):
     task_type: TaskType = "qa"
     benchmark_keys: list[str] = Field(default_factory=list)  # legacy compat
     dataset_id: Optional[int] = Field(default=None, gt=0)
+    bar: float = Field(default=0.7, gt=0, le=1)  # share of the questions that counts as good enough
 
 
 class VerdictOut(CamelModel):

@@ -79,6 +79,7 @@ async def create_eval_run(
         dataset_id=payload.dataset_id,
         dataset_item_count=dataset_item_count,
         benchmark_keys=payload.benchmark_keys or [payload.task_type],
+        bar=payload.bar,
         judge_model=judge_model,
         judge_provider=judge_provider,
     ).model_dump(by_alias=True, exclude_none=True)

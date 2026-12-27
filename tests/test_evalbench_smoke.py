@@ -65,7 +65,7 @@ def test_evaluate_with_llm_without_judge_config_returns_helpful_message(db):
         output_text="A local-first evaluation workbench.",
     )
 
-    assert score == 0.0
+    assert score is None  # it could not be judged, which is not a zero
     assert "not configured" in rationale.lower()
 
 
@@ -684,8 +684,7 @@ def test_rag_openai_judge_retries_with_max_completion_tokens():
     class FakeClient:
         chat = type("Chat", (), {"completions": FakeCompletions()})()
 
-    score = rag.compute_rag_metrics(
-        question="What is EvalBench?",
+    judged = rag.judge_faithfulness(
         context="EvalBench is a local-first evaluation tool.",
         answer="EvalBench is a local-first evaluation tool.",
         client=FakeClient(),
@@ -693,8 +692,7 @@ def test_rag_openai_judge_retries_with_max_completion_tokens():
         model="gpt-5-mini",
     )
 
-    assert score["context_relevance"] == 0.75
-    assert score["faithfulness"] == 0.75
+    assert judged.score == 0.75
     assert "max_tokens" in calls[0]
     assert "max_completion_tokens" in calls[1]
 
@@ -716,8 +714,7 @@ def test_rag_metrics_include_rationale():
     class FakeClient:
         chat = type("Chat", (), {"completions": FakeCompletions()})()
 
-    score = rag.compute_rag_metrics_with_rationale(
-        question="What is EvalBench?",
+    judged = rag.judge_faithfulness(
         context="EvalBench is a local-first evaluation tool.",
         answer="EvalBench is a local-first evaluation tool.",
         client=FakeClient(),
@@ -725,9 +722,8 @@ def test_rag_metrics_include_rationale():
         model="gpt-5-mini",
     )
 
-    assert score["context_relevance"]["score"] == 0.75
-    assert "Justification:" in str(score["context_relevance"]["rationale"])
-    assert score["faithfulness"]["score"] == 0.75
+    assert judged.score == 0.75
+    assert "Justification:" in judged.rationale
 
 
 def test_get_models_includes_is_installed_flag(client, db):

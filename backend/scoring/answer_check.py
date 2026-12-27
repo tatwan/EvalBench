@@ -173,7 +173,8 @@ def _find_phrases(answer: str, phrases: dict[str, str]) -> tuple[set[str], bool]
                 continue
             used[i:i + len(target)] = [True] * len(target)
             found.add(key)
-            negated = negated or _negated(words[:i])
+            denied = words[i + len(target):][:1] == ["no"]  # "Spam: No"
+            negated = negated or denied or _negated(words[:i])
     return found, negated
 
 

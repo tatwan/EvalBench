@@ -66,6 +66,13 @@ def test_two_labels():
 
 
 @pytest.mark.parametrize("answer,result", [
+    ("Spam: No", "unclear"), ("Spam? No.", "unclear"), ("Spam. No doubt about it", "unclear"), ("Spam: yes", "right"),
+    ("It is Spam, nothing else", "right")])
+def test_a_label_that_is_then_denied_is_unclear(answer, result):
+    assert check_label(answer, "Spam", ["Spam", "Not Spam"]).result == result
+
+
+@pytest.mark.parametrize("answer,result", [
     ("positive", "right"), ("**Positive**", "right"), ("negative", "wrong"), ("It is not positive", "unclear"),
     ("Positively so", "unclear"), ("", "wrong")])
 def test_label(answer, result):

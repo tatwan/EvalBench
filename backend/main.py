@@ -17,6 +17,26 @@ from backend import models as db_models
 from sqlalchemy import text
 
 
+def mark_interrupted_runs(db) -> None:
+    """Runs that were going when the app stopped. Their finished answers stay, but they give no verdict."""
+    try:
+        interrupted_runs = (
+            db.query(db_models.EvalRun)
+            .filter(db_models.EvalRun.status.in_(("running", "pending")))
+            .all()
+        )
+        for run in interrupted_runs:
+            config = dict(run.config_json or {})
+            config["completedWithErrors"] = bool(config.get("completedPairs"))
+            config["progressPhase"] = "interrupted"
+            config["progressMessage"] = "This run was interrupted when the app stopped."
+            run.config_json = config
+            run.status = "failed"
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Create tables (no-op if they already exist)
@@ -45,23 +65,7 @@ async def lifespan(app: FastAPI):
         except Exception:
             db.rollback()
 
-        # Cleanup interrupted background runs with a user-facing status and recovery note.
-        try:
-            interrupted_runs = (
-                db.query(db_models.EvalRun)
-                .filter(db_models.EvalRun.status.in_(("running", "pending")))
-                .all()
-            )
-            for run in interrupted_runs:
-                config = dict(run.config_json or {})
-                config["completedWithErrors"] = bool(config.get("completedPairs"))
-                config["progressPhase"] = "interrupted"
-                config["progressMessage"] = "This run was interrupted when the app stopped."
-                run.config_json = config
-                run.status = "failed"
-            db.commit()
-        except Exception:
-            db.rollback()
+        mark_interrupted_runs(db)
         try:
             cancelled_runs = (
                 db.query(db_models.EvalRun)

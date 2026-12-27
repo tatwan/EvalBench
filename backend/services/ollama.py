@@ -141,26 +141,3 @@ async def generate(model: str, prompt: str, temperature: float | None = None) ->
         # Logprobs if provided by the model version
         "logprobs": data.get("logprobs")
     }
-
-
-async def embed(model: str, prompt: str) -> dict[str, Any]:
-    result = await _post_with_retry(
-        "/api/embeddings",
-        {"model": model, "prompt": prompt},
-        timeout=120.0,
-    )
-    if not result["ok"]:
-        return {
-            "ok": False,
-            "error": result["error"],
-            "attempts": result.get("attempts", 1),
-            "retries": result.get("retries", 0),
-        }
-
-    data = result["data"]
-    return {
-        "ok": True,
-        "embedding": data.get("embedding", []),
-        "attempts": result["attempts"],
-        "retries": result["retries"],
-    }

@@ -1,7 +1,19 @@
-from typing import Any, Tuple, Optional
+import asyncio
+import re
+from typing import Any, NamedTuple, Optional, Tuple
 from sqlalchemy.orm import Session
 from backend.models import Setting
 from backend.security import decrypt_value, is_sensitive
+from backend.services.provider_chat import send_chat
+
+JUDGE_ROOM = 4096  # tokens, so a judge that always thinks still reaches its score
+
+
+class JudgeScore(NamedTuple):
+    """A score from 0 to 1, or None when it could not be judged. None is never a zero."""
+    score: float | None
+    rationale: str
+
 
 # Standard Prompt Templates for G-Eval
 PROMPTS = {
@@ -50,7 +62,7 @@ A score of 1 means completely incorrect or contradicting the expected answer.
 A score of 5 means perfectly correct and factually aligned with the expected answer.
 
 Prompt: {input}
-Expected Answer: {context}
+Expected Answer: {expected}
 Model Output: {output}
 
 Provide a short 1-2 sentence justification, followed by a newline, followed by the integer score (1-5).
@@ -74,32 +86,6 @@ Score: <int>"""
 
 FALSEY_SETTING_VALUES = {"", "0", "false", "no", "off"}
 
-
-def _chat_completion_with_fallback(client: Any, *, model: str, messages: list[dict], temperature: float, max_output_tokens: int):
-    try:
-        return client.chat.completions.create(
-            model=model,
-            messages=messages,
-            temperature=temperature,
-            max_tokens=max_output_tokens,
-        )
-    except Exception as exc:
-        error_text = str(exc)
-        if "max_completion_tokens" not in error_text and "unsupported_parameter" not in error_text:
-            raise
-        return client.chat.completions.create(
-            model=model,
-            messages=messages,
-            temperature=temperature,
-            max_completion_tokens=max_output_tokens,
-        )
-
-
-def _embedding_with_fallback(client: Any, *, model: str, input_text: str):
-    return client.embeddings.create(
-        model=model,
-        input=input_text,
-    )
 
 def _provider_for_model(model_name: str | None) -> tuple[str | None, str | None]:
     if not model_name:
@@ -209,75 +195,53 @@ def get_judge_client(db: Session) -> Tuple[Optional[Any], Optional[str], Optiona
 
     return get_model_client(db, judge_model)
 
-def evaluate_with_llm(db: Session, metric_name: str, input_text: str, output_text: str, context_text: str = "") -> Tuple[float, str]:
-    """
-    Evaluates an output using an LLM-as-Judge.
-    Returns (score_scaled_0_to_1, rationale).
-    """
+_SCALE = re.compile(r"[(\[]\s*1\s*(?:-|to)\s*5\s*[)\]]", re.I)
+_SCORE = re.compile(r"\bscore\b[^\w\n-]*(\d+(?:\.\d+)?)", re.I)
+
+
+def parse_score(reply: str) -> float | None:
+    """The last 1 to 5 score in a judge's reply, from 0 to 1. None if there is no such score."""
+    lines = reply.strip().splitlines()
+    found = _SCORE.findall(_SCALE.sub("", reply))
+    if not found and lines and re.fullmatch(r"\d+", lines[-1].strip()):
+        found = [lines[-1].strip()]
+    if not found or not 1 <= float(found[-1]) <= 5:
+        return None
+    return (float(found[-1]) - 1) / 4
+
+
+def ask_judge(client: Any, anthropic_client: Any, model: str, prompt: str) -> JudgeScore:
+    try:
+        reply = send_chat(
+            client, anthropic_client, model=model, prompt=prompt, max_tokens=JUDGE_ROOM, temperature=0,
+            thinking_off=True, system="You are a strict and objective evaluator.",
+        ).text
+    except Exception as error:
+        return JudgeScore(None, f"Judge API Error: {error}")
+    score = parse_score(reply)
+    if score is None:
+        return JudgeScore(None, f"The judge gave no score that could be read. It said: {reply or 'nothing'}")
+    return JudgeScore(score, reply)
+
+
+def evaluate_with_llm(
+    db: Session, metric_name: str, input_text: str, output_text: str, context_text: str = "", expected_text: str = "",
+) -> JudgeScore:
+    """Score one answer with the judge from Settings. Each criterion gets the material it needs, or is not asked."""
     client, model, anthropic_client, setup_error = get_judge_client(db)
     if setup_error:
-        return 0.0, setup_error
+        return JudgeScore(None, setup_error)
     if (not client and not anthropic_client) or not model:
-        return 0.0, "Judge model not configured in Settings."
-        
-    prompt_template = PROMPTS.get(metric_name.replace("llm_", ""), PROMPTS["coherence"])
-    # Some prompts require {context}, passing an empty string if omitted safely avoids key errors.
-    prompt = prompt_template.format(input=input_text, output=output_text, context=context_text)
+        return JudgeScore(None, "Judge model not configured in Settings.")
 
-    try:
-        reply = ""
-        if anthropic_client:
-            response = anthropic_client.messages.create(
-                model=model,
-                max_tokens=150,
-                temperature=0.0,
-                system="You are a strict and objective evaluator.",
-                messages=[
-                    {"role": "user", "content": prompt}
-                ]
-            )
-            reply = response.content[0].text.strip()
-        else:
-            response = _chat_completion_with_fallback(
-                client,
-                model=model,
-                messages=[
-                    {"role": "system", "content": "You are a strict and objective evaluator."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.0,
-                max_output_tokens=150,
-            )
-            reply = response.choices[0].message.content.strip()
-        
-        # Parse the output
-        # Format expected:
-        # Justification: The text flows perfectly.
-        # Score: 5
-        lines = reply.split("\n")
-        score = 0.0
-        rationale = reply
-        
-        for line in reversed(lines):
-            line = line.strip()
-            if line.startswith("Score:"):
-                try:
-                    raw_score = int(line.replace("Score:", "").strip())
-                    # Convert 1-5 scale to 0.0-1.0 scale
-                    score = ((raw_score - 1) / 4.0)
-                except ValueError:
-                    pass
-                break
-            # Fallback if the model just returns a number at the end
-            elif line.isdigit():
-                 raw_score = int(line)
-                 score = ((raw_score - 1) / 4.0)
-                 break
-                 
-        return score, rationale
-        
-    except Exception as e:
-        return 0.0, f"Judge API Error: {str(e)}"
+    criterion = metric_name.removeprefix("llm_")
+    if criterion == "correctness" and not expected_text:
+        return JudgeScore(None, "There is no expected answer to compare with.")
+    if criterion == "faithfulness" and not context_text:
+        return JudgeScore(None, "There is no source text to compare with.")
+    prompt = PROMPTS.get(criterion, PROMPTS["coherence"]).format(
+        input=input_text, output=output_text, context=context_text, expected=expected_text)
+    return ask_judge(client, anthropic_client, model, prompt)
 
 
 async def async_generate_model_output(db: Session, model_name: str, prompt: str) -> dict:
@@ -291,33 +255,12 @@ async def async_generate_model_output(db: Session, model_name: str, prompt: str)
     if setup_error:
         return {"ok": False, "error": setup_error}
 
+    if not client and not anthropic_client:
+        return {"ok": False, "error": "No model client available."}
     try:
-        import asyncio
-        loop = asyncio.get_running_loop()
-        if anthropic_client:
-            def _call_anthropic():
-                resp = anthropic_client.messages.create(
-                    model=model,
-                    max_tokens=1024,
-                    messages=[{"role": "user", "content": prompt}],
-                )
-                return resp.content[0].text if resp.content else ""
-            response_text = await loop.run_in_executor(None, _call_anthropic)
-            return {"ok": True, "response": response_text}
-        elif client:
-            def _call_openai():
-                resp = _chat_completion_with_fallback(
-                    client,
-                    model=model,
-                    messages=[{"role": "user", "content": prompt}],
-                    temperature=0.7,
-                    max_output_tokens=1024,
-                )
-                return resp.choices[0].message.content if resp.choices else ""
-            response_text = await loop.run_in_executor(None, _call_openai)
-            return {"ok": True, "response": response_text}
-        else:
-            return {"ok": False, "error": "No model client available."}
+        reply = await asyncio.to_thread(
+            send_chat, client, anthropic_client, model=model, prompt=prompt, max_tokens=1024,
+            temperature=None if anthropic_client else 0.7)
+        return {"ok": True, "response": reply.text}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
-
