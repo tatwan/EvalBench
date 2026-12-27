@@ -136,14 +136,24 @@ EvalBench uses a **local-first** architecture optimized for privacy and speed. I
 
 ## Core Concepts
 
-### 1. Traditional Reference Metrics
-We use established Python libraries (`rouge-score`, `sacrebleu`, `nltk`) to compute metrics like ROUGE, BLEU, Exact Match, Token F1, and Distinct-1/2 locally against Ground-Truth Golden Datasets. Datasets are seeded from inline subsets at startup (no external downloads).
+### 1. Right, Wrong or Unclear
+For tasks with a correct answer (math, multiple choice, classification, short facts, answers from a document, code and embeddings), EvalBench decides each answer by rule:
+- It reads the final number, the chosen option or the expected words, not the whole response.
+- When the text does not settle it, the answer is **unclear**. Unclear is never counted as wrong.
+- An answer that ran out of room counts as wrong and says so. A model that failed to answer has no score.
 
-### 2. LLM-as-Judge (Optional)
-For subjective generation tasks, EvalBench can optionally use a configured judge model to score outputs on criteria such as coherence, fluency, and relevance, returning both a score and rationale. Judge providers are loaded lazily so optional SDKs do not block the core app, and judge scoring can be turned off entirely from Settings when you want objective-only runs.
+Every model, local or cloud, gets the same prompt, temperature (0), seed and answer length, one model at a time. If a provider refuses a setting, the run records it. The verdict endpoint, `GET /api/eval-runs/{id}/verdict`, compares the two best local models question by question with an exact sign test.
 
-### 3. Statistical Rigor And Reliability
-EvalBench computes mean scores and margin of error where supported, and now separates quality from reliability by tracking failed pairs, retries, cache hits, cancellation state, and success rate for each run.
+**Model-written code only runs in a sandbox**: the one built into macOS, or Docker with a Python image already on your machine. It has no network, cannot write files or start programs, and has time and memory limits. Without a sandbox, code questions are switched off.
+
+### 2. Traditional Reference Metrics
+We use established Python libraries (`rouge-score`, `sacrebleu`, `nltk`) to compute metrics like ROUGE, BLEU, Token F1, and Distinct-1/2 locally against Ground-Truth Golden Datasets. Datasets are seeded from inline subsets at startup (no external downloads).
+
+### 3. LLM-as-Judge (Optional)
+For subjective generation tasks, EvalBench can optionally use a configured judge model to score outputs on criteria such as coherence, fluency, and relevance, returning both a score and rationale. Judge providers are loaded lazily so optional SDKs do not block the core app, and judge scoring can be turned off entirely from Settings when you want objective-only runs. A judge never decides whether an answer is right. A judge that fails, or gives no readable score, counts as "could not check", not as zero.
+
+### 4. Statistical Rigor And Reliability
+EvalBench computes mean scores and margin of error where supported, and now separates quality from reliability by tracking failed pairs, cache hits, cancellation state, and success rate for each run.
 
 ---
 
@@ -185,6 +195,14 @@ EvalBench computes mean scores and margin of error where supported, and now sepa
 GitHub Releases are the canonical changelog for EvalBench and include shipped features, user impact, validation evidence, and upgrade notes.
 
 - [View Releases](https://github.com/tatwan/EvalBench/releases)
+
+### Upgrading from v1.1.0 or earlier
+
+Earlier versions scored many answers wrongly. The first start after upgrading fixes past runs once:
+- `evalbench.db` is first copied to `evalbench.backup-<date>.db` beside it. If that fails, nothing is changed and the app does not start.
+- Math, code, knowledge, classification and QA runs are scored again from their saved answers.
+- RAG runs, and truthfulness runs with open questions, are marked "Not reliable, run again".
+- Nothing is deleted.
 
 ### Release Quality Checklist (recommended)
 
@@ -336,7 +354,7 @@ Both are kept green as part of the active audit/remediation work.
 - Broader provider and model coverage for evaluated comparison baselines
 - Additional benchmark packs and deeper task-specific metrics
 - Richer shareable reporting and export workflows
-- Performance scaling improvements (parallelism, caching, larger-run ergonomics)
+- Better handling of larger runs
 - Stronger dataset provenance, governance, and collaboration workflows
 
 ---

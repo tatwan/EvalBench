@@ -11,6 +11,7 @@ downloads/
 eggs/
 .eggs/
 lib/
+!client/src/lib/
 lib64/
 parts/
 sdist/
@@ -48,6 +49,7 @@ out/
 evalbench.db
 evalbench.db-shm
 evalbench.db-wal
+evalbench.backup-*
 runs.json
 compare.md
 logs.txt

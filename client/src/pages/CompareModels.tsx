@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSepa
 import { Badge } from "@/components/ui/Badge";
 import { Swords, AlignLeft, Hexagon } from "lucide-react";
 import { computeCI, pairedTTest } from "@/lib/stats";
+import { isUnreliable, taskLabel } from "@/lib/runs";
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer, Legend, Tooltip } from 'recharts';
 
 const SPEED_METRICS = new Set([
@@ -102,14 +103,6 @@ export default function CompareModels() {
     return map;
   }, [results]);
 
-  if (modelsLoading || resultsLoading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
-  }
-
   const sharedRuns = useMemo(() => {
     const modelAId = Number(modelA);
     const modelBId = Number(modelB);
@@ -117,7 +110,7 @@ export default function CompareModels() {
     return (runs as any[]).filter((run) => {
       const ids = runModelIds.get(run.id) ?? new Set<number>();
       const matchesTask = taskFilter === "all" || run.configJson?.taskType === taskFilter;
-      return run.status === "completed" && matchesTask && ids.has(modelAId) && ids.has(modelBId);
+      return run.status === "completed" && !isUnreliable(run) && matchesTask && ids.has(modelAId) && ids.has(modelBId);
     });
   }, [runs, modelA, modelB, taskFilter, runModelIds]);
 
@@ -137,7 +130,7 @@ export default function CompareModels() {
       const datasetId = run.configJson?.datasetId ?? "adhoc";
       const datasetName = run.configJson?.datasetId ? (datasetMap[run.configJson.datasetId] ?? `Dataset ${run.configJson.datasetId}`) : "Ad-hoc";
       const key = `${task}|${datasetId}`;
-      const label = `${task} • ${datasetName}`;
+      const label = `${taskLabel(task)} • ${datasetName}`;
       const existing = contexts.get(key);
       contexts.set(key, { label, count: (existing?.count ?? 0) + 1 });
     });
@@ -238,6 +231,14 @@ export default function CompareModels() {
       });
   }, [allMetrics, statsA, statsB, models, modelA, modelB]);
 
+  if (modelsLoading || resultsLoading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8 max-w-6xl mx-auto">
       <div>
@@ -319,7 +320,7 @@ export default function CompareModels() {
                 <SelectContent>
                   <SelectItem value="all">All Tasks</SelectItem>
                   {Array.from(availableTasks).sort().map(t => (
-                    <SelectItem key={t} value={t} className="capitalize">{t}</SelectItem>
+                    <SelectItem key={t} value={t} >{taskLabel(t)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>

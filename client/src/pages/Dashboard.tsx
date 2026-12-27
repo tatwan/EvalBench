@@ -10,6 +10,7 @@ import { Link } from "wouter";
 import { useMemo, useState } from "react";
 import { clsx } from "clsx";
 import { computeCI } from "@/lib/stats";
+import { isUnreliable, taskLabel } from "@/lib/runs";
 import {
   Radar,
   RadarChart,
@@ -53,7 +54,7 @@ export default function Dashboard() {
   const { data: models = [], isLoading: modelsLoading } = useModels();
   const { data: runs = [], isLoading: runsLoading, refetch: refetchRuns, isRefetching: isRefetchingRuns } = useEvalRuns();
   const { data: results = [], isLoading: resultsLoading, refetch: refetchResults, isRefetching: isRefetchingResults } = useAllEvalResults();
-  const [selectedTask, setSelectedTask] = useState<string>("all");
+  const [chosenTask, setChosenTask] = useState<string | null>(null);
   const localModels = useMemo(() => (models as any[]).filter((model) => model.family !== "cloud"), [models]);
   const comparisonModels = useMemo(() => (models as any[]).filter((model) => model.family === "cloud"), [models]);
 
@@ -73,10 +74,20 @@ export default function Dashboard() {
     return Array.from(tasks).sort();
   }, [runs]);
 
+  // Tasks are never averaged together, so one is always chosen: at first, the newest run's.
+  const newestTask = useMemo(() => {
+    const newest = [...(runs as any[])]
+      .filter((r) => r.configJson?.taskType)
+      .sort((a, b) => new Date(b.timestamp ?? 0).getTime() - new Date(a.timestamp ?? 0).getTime())[0];
+    return newest?.configJson.taskType ?? null;
+  }, [runs]);
+  const selectedTask = chosenTask ?? newestTask;
+
   const filteredResults = useMemo(() => {
-    const anyResults = (results as any[]).filter((r) => !r.error);
-    if (selectedTask === "all") return anyResults;
-    return anyResults.filter((r) => runMap[r.runId]?.configJson?.taskType === selectedTask);
+    return (results as any[]).filter((r) => {
+      const run = runMap[r.runId];
+      return !r.error && run?.configJson?.taskType === selectedTask && !isUnreliable(run);
+    });
   }, [results, selectedTask, runMap]);
 
   const getMetricStats = (modelId: number, names: string[], source: any[]) => {
@@ -89,7 +100,7 @@ export default function Dashboard() {
   const summaries = useMemo(() => {
     const qualityResults = (filteredResults as any[]).filter((r) => !SPEED_METRICS.has(r.metricName));
     const tasksByModel = new Map<number, Set<string>>();
-    (results as any[]).filter((r) => !r.error).forEach((r) => {
+    (results as any[]).filter((r) => !r.error && !isUnreliable(runMap[r.runId])).forEach((r) => {
       const task = runMap[r.runId]?.configJson?.taskType;
       if (!task) return;
       if (!tasksByModel.has(r.modelId)) tasksByModel.set(r.modelId, new Set());
@@ -108,7 +119,7 @@ export default function Dashboard() {
       const latencyStats = getMetricStats(
         model.id,
         ["total_latency_s", "latency"],
-        (results as any[]).filter((r) => !r.error)
+        filteredResults
       );
       const tasks = Array.from(tasksByModel.get(model.id) ?? []);
       return {
@@ -146,7 +157,7 @@ export default function Dashboard() {
   );
 
   const radarData = useMemo(() => {
-    const qualityResults = (results as any[]).filter((r) => !r.error && !SPEED_METRICS.has(r.metricName));
+    const qualityResults = filteredResults.filter((r) => !SPEED_METRICS.has(r.metricName));
     const topModels = [...summaries]
       .filter((m) => m.evalsCount > 0)
       .sort((a, b) => b.avgScore - a.avgScore)
@@ -173,7 +184,7 @@ export default function Dashboard() {
     });
 
     return { rows, topModels };
-  }, [results, summaries]);
+  }, [filteredResults, summaries]);
 
   const recentRuns = useMemo(() => {
     return [...(runs as any[])]
@@ -281,34 +292,24 @@ export default function Dashboard() {
             <div>
               <div className="text-sm font-semibold text-foreground">Model Leaderboard</div>
               <div className="text-xs text-muted-foreground">
-                {selectedTask === "all"
-                  ? "Sorted by overall quality score across all evaluated tasks"
-                  : `Sorted by overall quality score for ${selectedTask}`}
+                {selectedTask ? `Sorted by quality score for ${taskLabel(selectedTask)}` : "Run an evaluation to rank your models"}
               </div>
               <div className="text-[11px] text-muted-foreground mt-1">
                 Failed scorer/provider rows stay visible elsewhere, but this ranking uses successful quality rows only so speed and broken pairs do not distort the ordering.
               </div>
             </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => setSelectedTask("all")}
-                className={clsx(
-                  "text-[11px] font-semibold px-2 py-1 rounded-md border",
-                  selectedTask === "all" ? "bg-violet-100 text-violet-700 border-violet-200" : "text-muted-foreground border-border"
-                )}
-              >
-                All Tasks
-              </button>
-              {availableTasks.slice(0, 2).map((task: string) => (
+            <div className="flex flex-wrap justify-end gap-2">
+              {availableTasks.map((task: string) => (
                 <button
                   key={task}
-                  onClick={() => setSelectedTask(task)}
+                  onClick={() => setChosenTask(task)}
+                  aria-pressed={selectedTask === task}
                   className={clsx(
-                    "text-[11px] font-semibold px-2 py-1 rounded-md border capitalize",
+                    "text-[11px] font-semibold px-2 py-1 rounded-md border",
                     selectedTask === task ? "bg-violet-100 text-violet-700 border-violet-200" : "text-muted-foreground border-border"
                   )}
                 >
-                  {task}
+                  {taskLabel(task)}
                 </button>
               ))}
             </div>
@@ -396,7 +397,7 @@ export default function Dashboard() {
                         {model.tasks.length ? (
                           model.tasks.slice(0, 2).map((task: string) => (
                             <span key={task} className="text-[10px] font-semibold px-2 py-0.5 rounded bg-muted text-muted-foreground">
-                              {task}
+                              {taskLabel(task)}
                             </span>
                           ))
                         ) : (
@@ -409,7 +410,9 @@ export default function Dashboard() {
                 {leaderboard.length === 0 && (
                   <tr>
                     <td colSpan={7} className="px-5 py-8 text-center text-muted-foreground">
-                      No evaluation data yet. Start with the Eval Wizard.
+                      {selectedTask
+                        ? `No reliable scores for ${taskLabel(selectedTask)} yet. Run it again from the Eval Wizard.`
+                        : "No evaluation data yet. Start with the Eval Wizard."}
                     </td>
                   </tr>
                 )}
@@ -483,8 +486,8 @@ export default function Dashboard() {
                     {run.status === "completed" ? <CheckCircle2 className="w-4 h-4" /> : <Swords className="w-4 h-4" />}
                   </div>
                   <div>
-                    <div className="text-sm font-semibold capitalize">
-                      {run.configJson?.taskType ?? "Eval run"}
+                    <div className="text-sm font-semibold">
+                      {run.configJson?.taskType ? taskLabel(run.configJson.taskType) : "Eval run"}
                       <span className="ml-2 text-xs font-medium text-muted-foreground">({humanizeStatus(run.status)})</span>
                     </div>
                     <div className="text-xs text-muted-foreground">

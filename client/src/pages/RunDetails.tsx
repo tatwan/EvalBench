@@ -5,6 +5,7 @@ import { useCancelEvalRun, useEvalRun, useEvalResults, useEvalStats } from "@/ho
 import { useModels } from "@/hooks/use-models";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
+import { evidenceNote, isInvalidMetric, taskLabel } from "@/lib/runs";
 import { MetricTooltip } from "@/components/ui/MetricTooltip";
 import { Activity, Cpu, ArrowLeft, CheckCircle2, Loader2, ShieldAlert, RotateCcw, Database, Download } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -87,7 +88,7 @@ function highlightedMetricsForTask(taskType: string, metricScores: Record<string
     code: ["pass_at_1", "pass_at_3", "rouge1", "distinct1"],
     embedding: ["cosine_sim", "recall_at_1", "recall_at_3", "mrr", "ndcg"],
     classification: ["exact_match"],
-    rag: ["context_relevance", "faithfulness"],
+    rag: ["exact_match", "faithfulness"],
   };
   const ordered = preferredByTask[taskType] ?? Object.keys(metricScores);
   return ordered
@@ -395,6 +396,7 @@ export default function RunDetails() {
   );
   const config = run.configJson as any ?? {};
   const taskType = config.taskType ?? "-";
+  const evidence = evidenceNote(run as any);
   const taskUsesJudge = TASKS_WITH_JUDGE.has(taskType);
   const configuredLocalModelIds = Array.isArray(config.modelIds) ? config.modelIds : [];
   const configuredCloudModels = Array.isArray(config.cloudModels) ? config.cloudModels : [];
@@ -520,7 +522,7 @@ export default function RunDetails() {
           <div>
             <h1 className="text-3xl font-bold">Run #{run.id}</h1>
             <p className="text-muted-foreground text-sm mt-1">
-              {run.timestamp ? format(new Date(run.timestamp), "PPpp") : "Unknown time"} - Task: <span className="capitalize font-medium text-foreground">{taskType}</span>
+              {run.timestamp ? format(new Date(run.timestamp), "PPpp") : "Unknown time"} - Task: <span className="font-medium text-foreground">{taskLabel(config.taskType)}</span>
             </p>
             <div className="flex flex-wrap gap-2 mt-2">
               {taskUsesJudge && judgeModel ? (
@@ -556,6 +558,15 @@ export default function RunDetails() {
           </Button>
         </div>
       </div>
+
+      {evidence ? (
+        <p className={clsx(
+          "rounded-lg border px-4 py-3 text-sm",
+          evidence.tone === "warn" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-emerald-200 bg-emerald-50 text-emerald-900"
+        )}>
+          <strong>{evidence.label}.</strong> {evidence.detail}
+        </p>
+      ) : null}
 
       {/* Live progress bar */}
       {((run.status === "running" || run.status === "cancel_requested") && !runLooksFinished) && (
@@ -747,6 +758,10 @@ export default function RunDetails() {
                           (r) => r.modelId === mid && r.metricName === metric && r.error
                         );
 
+                        if (!stat && isInvalidMetric(run, metric)) {
+                          return <td key={metric} className="px-5 py-4 text-right text-xs text-amber-800">Not reliable</td>;
+                        }
+
                         if (!stat && hasError) {
                           return (
                             <td key={metric} className="px-5 py-4 text-right font-mono text-xs">
@@ -822,7 +837,7 @@ export default function RunDetails() {
                taskType === "embedding" ? "Embed the query and rank candidates by semantic similarity." :
                taskType === "code" ? "Write or explain the code for the given problem." :
                taskType === "reasoning" ? "Think step-by-step and solve the logic puzzle." :
-               taskType === "rag" ? "Answer the question using the retrieved context, then judge context relevance and faithfulness." :
+               taskType === "rag" ? "Answer the question using the retrieved context, then judge whether the answer is faithful to it." :
                "Process the input according to the evaluation task instructions."}
             </p>
           </div>

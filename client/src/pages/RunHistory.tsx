@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Activity, Clock, CheckCircle2, ChevronRight, RefreshCw, Cpu, Database, Loader2, ShieldAlert, RotateCcw } from "lucide-react";
 import { clsx } from "clsx";
+import { evidenceNote, isUnreliable, taskLabel } from "@/lib/runs";
 import { useEffect, useMemo, useState } from "react";
 
 const SPEED_METRICS = new Set([
@@ -216,7 +217,7 @@ export default function RunHistory() {
               <SelectContent>
                 <SelectItem value="all">All tasks</SelectItem>
                 {taskOptions.map((task) => (
-                  <SelectItem key={task} value={task} className="capitalize">{task}</SelectItem>
+                  <SelectItem key={task} value={task} >{taskLabel(task)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -318,6 +319,7 @@ export default function RunHistory() {
             <tbody className="divide-y divide-border">
               {sortedRuns.map((run: any) => {
                 const config = run.configJson || {};
+                const evidence = evidenceNote(run);
                 const { localModelIds, cloudModels, total, summary } = describeConfiguredModels(config);
                 const datasetName = config.datasetId ? dsMap[config.datasetId]?.name : "None (Ad-hoc)";
                 const durationText = typeof config.durationSeconds === "number"
@@ -356,7 +358,14 @@ export default function RunHistory() {
                     <td className="px-6 py-4 text-foreground/80 font-mono text-xs whitespace-nowrap">
                       {durationText}
                     </td>
-                    <td className="px-6 py-4 capitalize text-foreground/90">{config.taskType ?? "-"}</td>
+                    <td className="px-6 py-4 text-foreground/90">
+                      {taskLabel(config.taskType)}
+                      {evidence ? (
+                        <div className={clsx("text-[11px] mt-1", evidence.tone === "warn" ? "text-amber-800" : "text-emerald-800")} title={evidence.detail}>
+                          {evidence.label}
+                        </div>
+                      ) : null}
+                    </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-2 text-foreground/80">
                         <Database className="w-3.5 h-3.5" />
@@ -424,7 +433,9 @@ export default function RunHistory() {
                       </div>
                     </td>
                     <td className="px-4 py-4">
-                      {avgScore !== null ? (
+                      {isUnreliable(run) ? (
+                        <div className="text-xs text-amber-800 min-w-[150px]">Scores not shown. They are not reliable.</div>
+                      ) : avgScore !== null ? (
                         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 min-w-[150px]">
                           <div className="text-sm font-semibold text-emerald-800">{formatScore(avgScore)}</div>
                           <div className="text-[11px] text-emerald-700/80">

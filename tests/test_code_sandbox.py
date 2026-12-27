@@ -147,6 +147,49 @@ def test_strip_fences_leaves_out_commands_and_output():
     assert strip_fences(text) == "x=1"
 
 
+# Shapes real models used for correct code.
+def test_a_closing_fence_may_have_words_after_it():
+    assert strip_fences("```python\nx=1\n```   # that was it\nMore words\n") == "x=1"
+    assert strip_fences("```python\nx=1\n```  Or:\n```python\ny=2\n```") == "x=1\ny=2"
+
+
+def test_python_tags_are_read_like_fences():
+    assert strip_fences("[PYTHON]\nx=1\n[/PYTHON]\n[TESTS]\nassert x==1\n[/TESTS]") == "x=1"
+
+
+@needs_sandbox
+def test_a_broken_snippet_beside_working_code_is_left_out():
+    answer = f"```python\n{GOOD}\n```\nYou could change this line:\n```python\nreturn a + b +\n```"
+    assert run_code(answer, T).passed
+
+
+@needs_sandbox
+@pytest.mark.parametrize("example", [
+    "```\n```python\nresult = add(a, b)", "```\n```python\nadd('a', 1)  # TypeError", "word = input('Enter a word: ')\nprint(add(word, word))",
+    "import a_module_that_is_not_here", "raise SystemExit",
+])
+def test_a_usage_example_that_fails_does_not_fail_the_answer(example):
+    assert run_code(f"```python\n{GOOD}\n{example}\n```", T).passed
+
+
+@needs_sandbox
+def test_future_imports_still_work():
+    code = "from __future__ import annotations\ndef add(a: Missing, b: Missing) -> Missing:\n    return a + b"
+    assert run_code(code, T).passed
+
+
+@needs_sandbox
+def test_an_error_that_matters_is_the_one_reported():
+    run = run_code("import a_module_that_is_not_here\ndef add(a, b):\n    return a_module_that_is_not_here.add(a, b)", T)
+    assert run.reason == "failed" and "a_module_that_is_not_here" in run.detail
+
+
+@needs_sandbox
+def test_code_that_is_broken_throughout_still_fails():
+    run = run_code("```python\ndef add(a, b) return a\n```\n```python\nreturn a +\n```", T)
+    assert run.reason == "failed" and "SyntaxError" in run.detail
+
+
 @needs_sandbox
 def test_signalling_another_program_is_blocked():
     other = subprocess.Popen(["/bin/sleep", "20"])
@@ -181,7 +224,7 @@ def test_system_services_cannot_be_reached(service):
         f"code = lib.bootstrap_look_up(port, {service.encode()!r}, ctypes.byref(found))\n"
         "assert code == 0, f'refused {code}'\n"
     )
-    run = run_code(code + GOOD, T)
+    run = run_code(GOOD, code + T)
     assert not run.passed and "refused 1100" in run.detail  # BOOTSTRAP_NOT_PRIVILEGED
 
 

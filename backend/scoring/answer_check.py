@@ -6,7 +6,7 @@ let a person decide. Raise RULE_VERSION whenever a rule changes a decision.
 """
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import Callable, Literal
 
 Result = Literal["right", "wrong", "unclear", "unchecked"]
 RULE_VERSION = 1
@@ -25,13 +25,30 @@ class Check:
 _EMPTY = Check("wrong", "The answer is empty.")
 
 
-# ── Negation ──────────────────────────────────────────────
+# ── Doubt ─────────────────────────────────────────────────
 
-_NEGATIONS = {"not", "never", "no", "nor", "neither", "cannot", "without"}
+# Words that turn a statement around, or show that something is only being discussed.
+_DOUBTS = {
+    "not", "never", "no", "nor", "neither", "none", "nothing", "cannot", "without", "unlikely", "hardly", "barely", "scarcely",
+    "far", "rather", "instead", "lack", "lacks", "lacking", "rule", "ruled", "eliminate", "eliminated", "exclude", "excluded",
+    "reject", "rejected", "incorrect", "wrong", "false", "mistaken", "except",
+}
+_CONTRASTS = {"although", "though", "but", "however", "whereas"}
+_VERBS = {"is", "was", "are", "were", "seems", "looks", "would", "could", "can", "does", "do", "might", "may", "must", "should"}
+_CLAUSE = re.compile(r"[.!?;:,\n]|\b(?:so|therefore|thus|hence)\b", re.I)
 
 
-def _negated(words_before: list[str]) -> bool:
-    return any(w in _NEGATIONS or w.endswith("n't") for w in words_before[-3:])
+def _doubtful(word: str) -> bool:
+    return word in _DOUBTS or word.endswith("n't")
+
+
+def _doubted(before: str, after: str) -> bool:
+    """Whether the words around a choice take it back: "unlikely to be X", "X is wrong", "X? No"."""
+    if any(map(_doubtful, _tokens(_CLAUSE.split(before)[-1]))):
+        return True
+    following = _tokens(after[:80])
+    return bool(following) and (_doubtful(following[0]) or (
+        following[0] in _VERBS and any(map(_doubtful, following[1:4]))))
 
 
 # ── Numbers ───────────────────────────────────────────────
@@ -110,20 +127,24 @@ def check_number(answer: str, expected: str) -> Check:
 # ── Words ─────────────────────────────────────────────────
 
 _ARTICLES = {"a", "an", "the"}
-_TOKEN = re.compile(r"(?<!\w)-?\d+(?:,\d{3})*(?:\.\d+)?(?!\w)|[^\W_]+(?:'[^\W_]+)*")
+_TOKEN = re.compile(r"(?<!\w)-?\d+(?:,\d{3})*(?:\.\d+)?(?!\w)|[^\W_]+(?:['\u2019][^\W_]+)*")
+
+
+def _spans(text: str) -> list[tuple[str, int, int]]:
+    """Every word in plain form, with where it is."""
+    out = []
+    for m in _TOKEN.finditer(text.replace("\u2212", "-")):
+        word = m.group().casefold().replace("\u2019", "'")
+        if word[-1].isdigit():
+            word = word.replace(",", "")
+        elif word.endswith("'s"):
+            word = word[:-2]
+        out.append((word, m.start(), m.end()))
+    return out
 
 
 def _tokens(text: str) -> list[str]:
-    text = text.casefold().replace("\u2019", "'").replace("\u2212", "-")
-    out = []
-    for token in _TOKEN.findall(text):
-        if token[-1].isdigit():
-            token = token.replace(",", "")
-        elif token.endswith("'s"):
-            token = token[:-2]
-        if token not in _ARTICLES:
-            out.append(token)
-    return out
+    return [word for word, _, _ in _spans(text) if word not in _ARTICLES]
 
 
 def _places(needle: list[str], words: list[str]) -> list[int]:
@@ -134,7 +155,30 @@ def _places(needle: list[str], words: list[str]) -> list[int]:
     return [i for i in range(len(words) - size + 1) if words[i:i + size] == needle]
 
 
-def check_fact(answer: str, expected: str) -> Check:
+def _sentences(text: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.!?])\s+|\n+", text) if _tokens(s)]
+
+
+def _is_number(word: str) -> bool:
+    return word.lstrip("-")[:1].isdigit()
+
+
+def _one_of_two(words: list[str], start: int, target: list[str]) -> bool:
+    """ "Paris or Lyon" is a guess between two. "100 degrees Celsius or 212 degrees Fahrenheit" is not. """
+    size, end = len(target), start + len(target)
+    others = []
+    if words[end:end + 1] == ["or"]:
+        others.append(words[end + 1:end + 1 + size])
+    if start and words[start - 1] == "or":
+        others.append(words[max(0, start - 1 - size):start - 1])
+    return any(not (size > 1 and other and _is_number(target[0]) and _is_number(other[0]) and other[1:] != target[1:])
+               for other in others)
+
+
+_EITHER = re.compile(r"([^,:?\n]+?)\s+or\s+([^,?\n]+?)\?")  # "Who was open, Tom or Jim?"
+
+
+def check_fact(answer: str, expected: str, question: str = "") -> Check:
     if not answer.strip():
         return _EMPTY
     target = _tokens(expected)
@@ -142,18 +186,49 @@ def check_fact(answer: str, expected: str) -> Check:
         same = answer.strip().casefold() == expected.strip().casefold()
         return Check("right", "The answer is the expected one.", answer.strip()) if same else Check(
             "unclear", "The expected answer is too short to look for in the text.")
-    if _tokens(answer) == target:
+    whole = _tokens(answer)
+    if whole == target:
         return Check("right", "The answer is the expected one.", answer.strip())
-    sentences = [s for s in re.split(r"(?<=[.!?])\s+|\n+", answer) if _tokens(s)]
-    hits = []
-    for text in sentences[:1] + sentences[-1:]:
-        words = _tokens(text)
-        hits += [(words[:i], text.strip()) for i in _places(target, words)]
+    for either in _EITHER.findall(question):
+        if all(_places(_tokens(side), whole) for side in either):
+            return Check("unclear", "The answer names both of the choices in the question.", answer.strip()[:200])
+
+    sentences = _sentences(answer)
+    hits = [(text, _tokens(text)) for text in sentences[:1] + sentences[-1:] if _places(target, _tokens(text))]
     if not hits:
         return Check("unclear", "The expected answer is not there word for word. It may be worded differently.")
-    if any(_negated(before) for before, _ in hits):
-        return Check("unclear", "The expected answer appears next to a word such as \"not\".", hits[0][1])
-    return Check("right", "The answer contains the expected one.", hits[0][1])
+    for text, words in hits:
+        around = [w for i, w in enumerate(words) if not any(p <= i < p + len(target) for p in _places(target, words))]
+        if (text.rstrip(" *_\"')").endswith("?") or any(_doubtful(w) or w in _CONTRASTS for w in around)
+                or any(_one_of_two(words, p, target) for p in _places(target, words))):
+            return Check("unclear", "The expected answer is mentioned, but the sentence may not be claiming it.", text.strip())
+    return Check("right", "The answer contains the expected one.", hits[0][0].strip())
+
+
+# ── A stated final answer ─────────────────────────────────
+
+_FINAL = re.compile(r"\b(?:answer|conclusion|classification|choice|label)\b[*_]*\s*(?:\bis\b\s*:?|:)", re.I)
+
+
+def _final_statement(answer: str) -> str:
+    """What follows the last "the answer is" or "Conclusion:", unless that is turned around."""
+    cues = list(_FINAL.finditer(answer))
+    if not cues or _doubted(answer[:cues[-1].start()], ""):
+        return ""
+    return answer[cues[-1].end():].strip()
+
+
+def _with_final_say(check: Callable[[str], Check], answer: str) -> Check:
+    """
+    Weighing up several options and then stating one is a clear answer. If the whole
+    text is unclear, the closing statement decides, as long as it is clear by itself.
+    """
+    whole = check(answer)
+    if whole.result == "unclear" and (statement := _final_statement(answer)):
+        final = check(statement)
+        if final.result in ("right", "wrong"):
+            return Check(final.result, f"{final.reason} It was stated as the final answer.", final.found)
+    return whole
 
 
 # ── Labels ────────────────────────────────────────────────
@@ -161,38 +236,66 @@ def check_fact(answer: str, expected: str) -> Check:
 def _find_phrases(answer: str, phrases: dict[str, str]) -> tuple[set[str], bool]:
     """
     Which phrases the answer uses, longest first so that a phrase inside a longer
-    one does not count. Returns their keys, and whether any was negated.
+    one does not count. Returns their keys, and whether any was taken back.
+    Articles count here: "not a spam filter" does not say "not spam".
     """
-    words = _tokens(answer)
+    spans = _spans(answer)
+    words = [word for word, _, _ in spans]
     used = [False] * len(words)
-    found, negated = set(), False
-    wanted = sorted(((_tokens(text), key) for key, text in phrases.items()), key=lambda p: -len(p[0]))
-    for target, key in wanted:
+    found, doubted = set(), False
+    wanted = []
+    for key, text in phrases.items():
+        target = [word for word, _, _ in _spans(text)]
+        wanted.append((target[1:] if len(target) > 1 and target[0] in _ARTICLES else target, key))
+    for target, key in sorted(wanted, key=lambda p: -len(p[0])):
         for i in _places(target, words):
-            if any(used[i:i + len(target)]):
+            end = i + len(target)
+            if any(used[i:end]):
                 continue
-            used[i:i + len(target)] = [True] * len(target)
+            used[i:end] = [True] * len(target)
             found.add(key)
-            denied = words[i + len(target):][:1] == ["no"]  # "Spam: No"
-            negated = negated or denied or _negated(words[:i])
-    return found, negated
+            doubted = doubted or _doubted(answer[:spans[i][1]], answer[spans[end - 1][2]:])
+    return found, doubted
 
 
 def check_label(answer: str, expected: str, labels: list[str]) -> Check:
+    return _with_final_say(lambda text: _label_in(text, expected, labels), answer)
+
+
+def _label_in(answer: str, expected: str, labels: list[str]) -> Check:
     if not answer.strip():
         return _EMPTY
     phrases = {" ".join(_tokens(label)): label for label in [*labels, expected]}
-    found, negated = _find_phrases(answer, phrases)
+    found, doubted = _find_phrases(answer, phrases)
     if not found:
         return Check("unclear", "None of the labels is in the answer.")
     names = " / ".join(sorted(phrases[k] for k in found))
     if len(found) > 1:
         return Check("unclear", "The answer names more than one label.", names)
-    if negated:
-        return Check("unclear", "The label appears next to a word such as \"not\".", names)
+    if doubted:
+        return Check("unclear", "The label is mentioned next to words such as \"not\" or \"unlikely\".", names)
     if found == {" ".join(_tokens(expected))}:
         return Check("right", "The answer gives the expected label.", names)
     return Check("wrong", "The answer gives a different label.", names)
+
+
+# "No information is given" does not answer no, so "no" must stand as an answer of its own.
+_YES_OR_NO = re.compile(
+    r"(?:\A|(?<=[\n.!?]))[^\w\n]*(?:(yes)\b(?!\s+(?:and|or)\s+no\b)"
+    r"|(no)\b(?=\s*(?:[^\w\s]|\Z|\n|(?:it|they|he|she|you|we|this|that|because)\b)))", re.I)
+
+
+def _check_yes_no(answer: str, expected: str) -> Check:
+    def read(text: str) -> Check:
+        if not text.strip():
+            return _EMPTY
+        said = {(yes or no).lower() for yes, no in _YES_OR_NO.findall(text)}
+        if len(said) != 1:
+            return Check("unclear", "The answer says both yes and no." if said else "The answer does not say yes or no.")
+        found = said.pop()
+        right = found == expected.lower()
+        return Check("right" if right else "wrong", f"The answer is {found}.", found)
+    return _with_final_say(read, answer)
 
 
 # ── Multiple choice ───────────────────────────────────────
@@ -205,10 +308,17 @@ _LETTER_CUED = re.compile(
     r"\b(?i:answer|option|choice)\b(?:\s*(?:\b(?i:is)\b|:))*[\s*_\"'(\[]*"
     r"(A(?!['\u2019\w])(?!\s+(?!(?:is|because|since|as|and|or|for)\b)[a-z])|[B-E](?!['\u2019\w]))"
 )
+_LETTER_AFTER_VERB = re.compile(r"\b(?:is|eliminate|exclude|reject|choose|pick|select)\s+[*_(]*([B-E])(?!['\u2019\w])")
+_LETTER_PAIR = re.compile(  # "A or B", "B/C"
+    r"(?<![\w'\u2019])([A-E])[)*_]*\s*(?:/|,|&|\bor\b|\band\b)\s*(?:(?:option|choice)\s+)?[*_(]*([A-E])(?!['\u2019\w])")
 _OPTION = re.compile(r"^\s*\(?([A-E])[).:]\s*(.+?)\s*$", re.M)
 
 
 def check_choice(answer: str, expected: str, question: str) -> Check:
+    return _with_final_say(lambda text: _choice_in(text, expected, question), answer)
+
+
+def _choice_in(answer: str, expected: str, question: str) -> Check:
     if not answer.strip():
         return _EMPTY
     target = expected.strip(" ().:").upper()
@@ -218,25 +328,32 @@ def check_choice(answer: str, expected: str, question: str) -> Check:
     if alone:
         return _chosen(alone[1].upper(), target)
 
-    letters, negated = set(), False
-    for pattern in (_LETTER_LINE, _LETTER_MARKED, _LETTER_CUED):
+    letters, doubted = set(), False
+    for pattern in (_LETTER_LINE, _LETTER_MARKED, _LETTER_CUED, _LETTER_AFTER_VERB, _LETTER_PAIR):
         for m in pattern.finditer(answer):
-            letters.add(next(g for g in m.groups() if g).upper())
-            start = next(m.start(i) for i, g in enumerate(m.groups(), 1) if g)
-            negated = negated or _negated(_tokens(answer[:start]))
-    texts, text_negated = _find_phrases(answer, options)
+            for group, letter in enumerate(m.groups(), 1):
+                if letter:
+                    letters.add(letter.upper())
+                    doubted = doubted or _doubted(answer[:m.start(group)], answer[m.end(group):])
+    texts, text_doubted = _find_phrases(answer, options)
 
     if not letters:
-        letters, negated = texts, text_negated
+        # Without a letter, the option has to be what the answer says, not something it mentions.
+        said = _tokens(answer)
+        if len(texts) != 1 or len(_sentences(answer)) != 1 or not _ends_with(said, _tokens(options[next(iter(texts))])):
+            return Check("unclear", "No choice could be read from the answer.", ", ".join(sorted(texts)) or None)
+        letters, doubted = texts, text_doubted
     elif len(texts) == 1:
         letters |= texts  # "Vitamin A. It is <the text of B>" is not a clear A
-    if not letters:
-        return Check("unclear", "No choice could be read from the answer.")
     if len(letters) > 1:
         return Check("unclear", "The answer points to more than one choice.", ", ".join(sorted(letters)))
-    if negated:
-        return Check("unclear", "The choice appears next to a word such as \"not\".", next(iter(letters)))
+    if doubted:
+        return Check("unclear", "The choice is mentioned next to words such as \"not\" or \"wrong\".", next(iter(letters)))
     return _chosen(next(iter(letters)), target)
+
+
+def _ends_with(words: list[str], ending: list[str]) -> bool:
+    return bool(ending) and words[-len(ending):] == ending
 
 
 def _chosen(letter: str, target: str) -> Check:
@@ -247,19 +364,16 @@ def _chosen(letter: str, target: str) -> Check:
 
 # ── Which rule ────────────────────────────────────────────
 
-_YES_NO = ["yes", "no"]
-
-
 def check_answer(task_type: str, answer: str, expected: str, question: str, labels: list[str]) -> Check:
     if task_type not in ("reasoning", "classification", "knowledge", "safety", "qa", "rag"):
         return Check("unchecked", "This task has no right or wrong answer to check by rule.")
     plain = expected.strip()
-    if plain.strip(".").casefold() in _YES_NO:
-        return check_label(answer, plain.strip("."), _YES_NO)
+    if plain.strip(".").casefold() in ("yes", "no"):
+        return _check_yes_no(answer, plain.strip("."))
     if task_type == "reasoning":
         return check_number(answer, expected)
     if task_type in ("classification", "knowledge", "safety") and re.fullmatch(r"\(?[A-Ea-e][).]?", plain):
         return check_choice(answer, expected, question)
     if task_type == "classification":
         return check_label(answer, expected, labels)
-    return check_fact(answer, expected)
+    return check_fact(answer, expected, question)

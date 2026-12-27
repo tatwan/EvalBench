@@ -1,5 +1,6 @@
 import asyncio
 import json
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import create_engine
@@ -199,6 +200,7 @@ async def test_cut_off_is_wrong_and_says_why(world):
     decision = answers.decision(world.db, world.db.query(m.Answer).first().id)
     assert decision.result == "wrong" and "ran out of room" in decision.reason
     assert world.verdict().wording == "below_bar"
+    assert "ran out of room" in world.rows("exact_match")[0].raw_output  # so today's page says why
 
 
 async def test_non_numeric_math_answer_is_checked_as_fact(world):
@@ -301,6 +303,38 @@ async def test_wiping_during_a_run_leaves_nothing_behind(world):
     world.answers_with(reply)
     await eval_runner.run_eval(world.run())
     assert len(world.asked) == 1 and world.db.query(m.Answer).count() == 0
+
+
+async def test_a_wiped_run_does_not_write_into_the_next_one(world):
+    """After a wipe, ids start again, so the next run can have the old one's id."""
+    def reply(model, prompt, _):
+        if len(world.asked) == 1:
+            old = world.db.query(m.EvalRun).one()
+            config, old_id = old.config_json, old.id
+            world.db.query(m.EvalRun).delete()
+            world.db.add(m.EvalRun(id=old_id, status="running", config_json=config, timestamp=datetime(2030, 1, 1, tzinfo=timezone.utc)))
+            world.db.commit()
+        return "4"
+
+    world.answers_with(reply)
+    await eval_runner.run_eval(world.run())
+    assert len(world.asked) == 1 and world.db.query(m.Answer).count() == 0
+    assert world.status().status == "running"
+
+
+async def test_progress_waits_as_long_as_the_run_is_going(world):
+    """One long answer can take more than five minutes."""
+    run_id = world.run()
+    run = world.db.get(m.EvalRun, run_id)
+    run.status = "running"
+    world.db.commit()
+    world.monkeypatch.setattr(eval_runner, "KEEPALIVE_S", 0.001)
+    stream = eval_runner.stream_progress(run_id)
+    assert {(await anext(stream))["type"] for _ in range(40)} == {"keepalive"}
+    run.status = "completed"
+    world.db.commit()
+    assert (await anext(stream))["status"] == "completed"
+    await stream.aclose()
 
 
 # ── Today's pages ─────────────────────────────────────────

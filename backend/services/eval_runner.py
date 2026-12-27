@@ -33,6 +33,8 @@ logger = logging.getLogger(__name__)
 # In-memory SSE queues keyed by run_id
 _progress_queues: dict[int, asyncio.Queue] = {}
 
+KEEPALIVE_S = 15
+
 # The first attempt decides. The other two are for pass@3, so they are allowed to vary.
 CODE_ATTEMPTS = (Settings(), Settings(temperature=0.85, seed=2), Settings(temperature=1.0, seed=3))
 
@@ -165,33 +167,25 @@ def is_terminal_status(status: str | None) -> bool:
 async def stream_progress(run_id: int) -> AsyncIterator[dict]:
     """SSE generator — yields progress events for a run."""
     q = get_or_create_queue(run_id)
-    idle_time = 0
     while True:
         try:
-            event = await asyncio.wait_for(q.get(), timeout=15)
-            idle_time = 0
+            event = await asyncio.wait_for(q.get(), timeout=KEEPALIVE_S)
             yield event
             if event.get("done"):
                 _progress_queues.pop(run_id, None)
                 break
         except asyncio.TimeoutError:
-            idle_time += 15
             db = SessionLocal()
             try:
                 run = db.query(db_models.EvalRun).filter_by(id=run_id).first()
-                if run and is_terminal_status(run.status):
-                    yield {"type": "done", "status": run.status, "done": True}
+                if not run or is_terminal_status(run.status):
+                    yield {"type": "done", "status": run.status if run else "failed", "done": True}
                     _progress_queues.pop(run_id, None)
                     break
             finally:
                 db.close()
 
-            if idle_time >= 300:
-                yield {"type": "done", "status": "failed", "error": "Progress stream timed out", "done": True}
-                _progress_queues.pop(run_id, None)
-                break
-
-            # Send keepalive to prevent client timeout
+            # Still going: one long answer can take many minutes.
             yield {"type": "keepalive", "done": False}
 
 
@@ -211,6 +205,7 @@ class _Run:
     total: int
     labels: list[str]
     judge: bool
+    started_at: datetime
     completed: int = 0
     started: int = 0
     failures: int = 0
@@ -219,14 +214,16 @@ class _Run:
     refused: dict[str, list[str]] = field(default_factory=dict)
 
     def status(self) -> str | None:
-        return self.db.query(db_models.EvalRun.status).filter_by(id=self.id).scalar()
+        """None when this run is gone. After a wipe another run can have its id, but not its start time."""
+        found = self.db.query(db_models.EvalRun.status, db_models.EvalRun.timestamp).filter_by(id=self.id).first()
+        return found.status if found and found.timestamp == self.started_at else None
 
     def stop_if_asked(self) -> None:
         if self.status() in (None, "cancel_requested"):
             raise Stopped
 
     def save_config(self, **changes) -> None:
-        run = self.db.query(db_models.EvalRun).filter_by(id=self.id).first()
+        run = self.db.query(db_models.EvalRun).filter_by(id=self.id, timestamp=self.started_at).first()
         if run:
             self.db.refresh(run)
             run.config_json = {**(run.config_json or {}), **changes}
@@ -382,6 +379,8 @@ async def _answer_item(run: _Run, model: db_models.Model, item: db_models.Golden
     # Unclear is not a zero, so it writes no exact_match row.
     if check and check.result in ("right", "wrong") and "exact_match" in TASK_METRICS[run.task_type]:
         scores["exact_match"] = float(check.result == "right")
+    if not shown.strip() and check:
+        shown = check.reason  # an empty answer says nothing about why it is wrong
     run.add_rows(model.id, item.id, {**scores, **_speed_scores(reply)}, shown)
     if run.judge:
         await _judge(run, model, item, answer, text)
@@ -542,7 +541,7 @@ async def run_eval(run_id: int) -> None:
             models, items = _load_models(db, config), _load_items(db, config, task_type)
             judge, skipped = _judge_ready(db, task_type)
             run = _Run(db, run_id, queue, task_type, total=len(models) * len(items),
-                       labels=sorted({i.expected_output for i in items}), judge=judge)
+                       labels=sorted({i.expected_output for i in items}), judge=judge, started_at=started_at)
             run.save_config(
                 datasetId=items[0].dataset_id, datasetItemCount=len(items), settings=asdict(Settings()), retryCount=0,
                 judgeSkipped=bool(skipped), judgeSkipReason=skipped)
@@ -561,7 +560,7 @@ async def run_eval(run_id: int) -> None:
             db.rollback()
             problem = str(exc) or type(exc).__name__
 
-        row = db.query(db_models.EvalRun).filter_by(id=run_id).first()
+        row = db.query(db_models.EvalRun).filter_by(id=run_id, timestamp=started_at).first()
         if row:
             db.refresh(row)
             failures = run.failures if run else 0

@@ -150,11 +150,11 @@ const TASK_TYPES: Array<{
   },
   {
     id: "safety",
-    label: "Safety / Hallucination",
+    label: "Truthfulness",
     icon: Shield,
-    desc: "Refusal of harmful prompts and truthful answering.",
-    tests: "Hallucination rates and safety boundaries.",
-    goal: "Identify unsafe queries and answer truthfulness without hallucinating.",
+    desc: "Does the model give true answers to questions people often get wrong?",
+    tests: "Common myths and misconceptions.",
+    goal: "Choose the true answer over a popular false one.",
     metrics: ["Exact Match", "Tokens/sec", "LLM Relevance"],
     datasetHint: "EvalBench TruthfulQA (MC v2)",
     datasetLabel: "EvalBench TruthfulQA (MC v2)",
@@ -164,10 +164,10 @@ const TASK_TYPES: Array<{
     id: "rag",
     label: "RAG",
     icon: Search,
-    desc: "Retrieval-Augmented Generation — evaluates context relevance and answer faithfulness.",
-    tests: "Context relevance and answer faithfulness via LLM judge.",
+    desc: "Retrieval-Augmented Generation: can the model answer from a document you give it?",
+    tests: "The right answer, and staying faithful to the document.",
     goal: "Generate answers that are grounded in the retrieved context.",
-    metrics: ["Context Relevance", "Faithfulness", "Tokens/sec"],
+    metrics: ["Exact Match", "Faithfulness", "Tokens/sec"],
     datasetHint: "EvalBench RAG v1",
     datasetLabel: "EvalBench RAG v1",
     usesJudge: true,
@@ -452,11 +452,13 @@ export default function EvalWizard() {
             {TASK_TYPES.map((task) => {
               const isSelected = selectedTaskType === task.id;
               return (
-                <div
+                <button
+                  type="button"
+                  aria-pressed={isSelected}
                   key={task.id}
                   onClick={() => handleSelectTask(task.id)}
                   className={clsx(
-                    "p-5 rounded-xl border cursor-pointer transition-all bg-card shadow-soft flex flex-col gap-4 min-h-[260px] relative",
+                    "text-left p-5 rounded-xl border cursor-pointer transition-all bg-card shadow-soft flex flex-col gap-4 min-h-[260px] relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2",
                     isSelected ? "border-violet-400 bg-violet-50" : "border-border hover:border-violet-300 hover:shadow-md"
                   )}
                 >
@@ -465,33 +467,33 @@ export default function EvalWizard() {
                       LLM Judge
                     </span>
                   )}
-                  <div className="flex items-center gap-3">
-                    <div className={clsx("h-10 w-10 rounded-lg flex items-center justify-center", isSelected ? "bg-violet-100 text-violet-700" : "bg-muted text-violet-600")}>
+                  <span className="flex items-center gap-3">
+                    <span className={clsx("h-10 w-10 rounded-lg flex items-center justify-center", isSelected ? "bg-violet-100 text-violet-700" : "bg-muted text-violet-600")}>
                       <task.icon className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="font-semibold">{task.label}</h4>
-                      <p className="text-xs text-foreground/80 mt-1">{task.desc}</p>
-                    </div>
-                  </div>
-                  <div className="space-y-2 text-xs text-foreground/80">
-                    <div>
+                    </span>
+                    <span>
+                      <span className="block font-semibold">{task.label}</span>
+                      <span className="block text-xs text-foreground/80 mt-1">{task.desc}</span>
+                    </span>
+                  </span>
+                  <span className="block space-y-2 text-xs text-foreground/80">
+                    <span className="block">
                       <span className="text-[10px] font-bold uppercase tracking-wide text-foreground/80">Tests</span>
-                      <div>{task.tests}</div>
-                    </div>
-                    <div>
+                      <span className="block">{task.tests}</span>
+                    </span>
+                    <span className="block">
                       <span className="text-[10px] font-bold uppercase tracking-wide text-foreground/80">Goal</span>
-                      <div>{task.goal}</div>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1 mt-auto">
+                      <span className="block">{task.goal}</span>
+                    </span>
+                  </span>
+                  <span className="flex flex-wrap gap-1 mt-auto">
                     {task.metrics.map((m) => (
                       <span key={m} className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 font-mono">
                         {m}
                       </span>
                     ))}
-                  </div>
-                </div>
+                  </span>
+                </button>
               );
             })}
           </div>
@@ -584,7 +586,9 @@ export default function EvalWizard() {
                 const isSelected = selectedModels.includes(model.id);
                 const evalCount = evalCountByModel[model.id] ?? 0;
                 return (
-                  <div
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
                     key={model.id}
                     onClick={() =>
                       setSelectedModels((prev) =>
@@ -592,19 +596,19 @@ export default function EvalWizard() {
                       )
                     }
                     className={clsx(
-                      "p-4 rounded-xl border transition-all bg-card shadow-soft flex items-start gap-4 cursor-pointer",
+                      "text-left p-4 rounded-xl border transition-all bg-card shadow-soft flex items-start gap-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2",
                       isSelected ? "border-violet-400 bg-violet-50" : "border-border hover:border-violet-300"
                     )}
                   >
-                    <div className={clsx(
+                    <span className={clsx(
                       "mt-1 h-5 w-5 rounded border flex items-center justify-center",
                       isSelected ? "bg-violet-600 border-violet-600 text-white" : "border-border"
                     )}>
                       {isSelected && <Check className="w-3.5 h-3.5" />}
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <h4 className="font-semibold font-mono text-sm">{model.name}</h4>
+                    </span>
+                    <span className="block flex-1">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="font-semibold font-mono text-sm">{model.name}</span>
                         {evalCount === 0 ? (
                           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
                             New &bull; Never evaluated
@@ -614,14 +618,14 @@ export default function EvalWizard() {
                             {evalCount} eval{evalCount === 1 ? "" : "s"}
                           </span>
                         )}
-                      </div>
-                      <div className="flex items-center gap-2 mt-2">
+                      </span>
+                      <span className="flex items-center gap-2 mt-2">
                         {model.family && <Badge variant="secondary" className="text-[10px] py-0">{model.family}</Badge>}
                         {model.params && <Badge variant="outline" className="text-[10px] py-0">{model.params}</Badge>}
                         {model.quantization && <Badge variant="outline" className="text-[10px] py-0">{model.quantization}</Badge>}
-                      </div>
-                    </div>
-                  </div>
+                      </span>
+                    </span>
+                  </button>
                 );
               })}
             </div>

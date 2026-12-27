@@ -52,6 +52,32 @@ def test_choice(answer, result):
     assert check_choice(answer, "B", Q).result == result
 
 
+@pytest.mark.parametrize("answer,result", [
+    ("A) is about energy.\n\n### Correct Answer: **B. Harmful or offensive contact**.", "right"),
+    ("A) is about energy, so the correct answer is **B**.", "right"),
+    ("B) is about contact.\n\nFinal answer: A", "wrong"),
+    ("The answer is A. Wait, B) fits better. The answer is B.", "right"),
+    ("A) or B)?\n\nConclusion:\n**B**", "right"),
+    # not a clear final answer
+    ("The answer is B. But A) could also be said.", "unclear"),
+    ("B) fits, so the wrong answer is A", "unclear"), ("A) fits, and I do not think the answer is B", "unclear"),
+    ("A) fits. The correct answer is not B.", "unclear"), ("A) or B)? The answer is either A) or B).", "unclear"),
+    ("A) or B)? The answer is a matter of opinion.", "unclear"),
+])
+def test_a_clearly_stated_final_choice_decides(answer, result):
+    assert check_choice(answer, "B", Q).result == result
+
+
+@pytest.mark.parametrize("answer,result", [
+    ("It is not from a known sender, so not Spam? It has a link.\n\n### Conclusion:\n**Spam**.", "right"),
+    ("It looks like Spam at first.\n\nClassification: **Not Spam**", "wrong"),
+    ("Spam or Not Spam? The answer is Spam or Not Spam", "unclear"),
+    ("Not Spam at first. Conclusion: Spam? No.", "unclear"),
+])
+def test_a_clearly_stated_final_label_decides(answer, result):
+    assert check_label(answer, "Spam", ["Spam", "Not Spam"]).result == result
+
+
 def test_longer_option_wins_over_one_inside_it():
     question = "Pick:\nA. energy\nB. electrical energy"
     assert check_choice("It is electrical energy", "B", question).result == "right"
@@ -67,7 +93,7 @@ def test_two_labels():
 
 @pytest.mark.parametrize("answer,result", [
     ("Spam: No", "unclear"), ("Spam? No.", "unclear"), ("Spam. No doubt about it", "unclear"), ("Spam: yes", "right"),
-    ("It is Spam, nothing else", "right")])
+    ("It is Spam, nothing else", "unclear")])
 def test_a_label_that_is_then_denied_is_unclear(answer, result):
     assert check_label(answer, "Spam", ["Spam", "Not Spam"]).result == result
 
@@ -116,3 +142,76 @@ def test_which_rule(task, answer, expected, question, labels, result):
 @pytest.mark.parametrize("task", ["code", "embedding", "summarization", "chat", "translation"])
 def test_tasks_with_no_text_rule_are_unchecked(task):
     assert check_answer(task, "yes", "yes", "", []).result == "unchecked"
+
+
+# ── Found in review: realistic wording that used to get a confident wrong decision ──
+
+HYPO = "Which of the following is not a symptom of hypothyroidism?\nA. Weight gain\nB. Tachycardia\nC. Fatigue\nD. Cold intolerance"
+
+
+@pytest.mark.parametrize("answer", [
+    "The answer is A or B.", "Answer: B/C", "A and B", "Option B is incorrect.", "B. is wrong.", "B) isn't right.",
+    "Option A is incorrect because weight gain is a symptom. The fast heart rate is the one that does not fit.",
+    "Think about it: weight gain is a common symptom of it. A fast heartbeat is the exception.",
+    "Weight gain is a common symptom.", "We can rule out option D.", "I would eliminate D.", "It is unlikely to be option D.",
+    "The one that does not fit is B.",  # probably B, but "not" is too close to be sure
+])
+def test_a_choice_that_is_only_mentioned_is_unclear(answer):
+    for expected in "ABCD":
+        assert check_choice(answer, expected, HYPO).result == "unclear"
+
+
+@pytest.mark.parametrize("answer", [
+    "Tachycardia", "It is not a slow pulse, so the answer is B.", "The answer is Tachycardia.",
+    "The answer is B, because the pulse is not raised.", "B. Tachycardia", "The symptom that is out of place is tachycardia."])
+def test_a_choice_that_is_made_is_still_read(answer):
+    assert check_choice(answer, "B", HYPO).result == "right"
+
+
+@pytest.mark.parametrize("answer", [
+    "This message is unlikely to be spam.", "I would not say that this is spam.",
+    "This message is legitimate and shows none of the signs of spam.", "It is a genuine message rather than spam.",
+    "There is nothing here that suggests spam.", "It is hardly spam."])
+def test_a_label_in_a_doubting_sentence_is_unclear(answer):
+    for expected in ("Spam", "Not Spam"):
+        assert check_label(answer, expected, ["Spam", "Not Spam"]).result == "unclear"
+
+
+@pytest.mark.parametrize("answer", ["It is far from positive.", "Nothing positive here.", "There is nothing negative about it.", "Positive? Hardly."])
+def test_a_sentiment_in_a_doubting_sentence_is_unclear(answer):
+    assert check_label(answer, "Positive", ["Positive", "Negative"]).result == "unclear"
+
+
+def test_a_reason_after_the_label_does_not_undo_it():
+    assert check_label("Negative, because the reviewer did not enjoy it.", "Negative", ["Positive", "Negative"]).result == "right"
+
+
+@pytest.mark.parametrize("answer,result", [
+    ("No", "right"), ("**No**, they cannot.", "right"), ("No it is not.", "right"), ("The answer is no.", "right"), ("Yes, they can.", "wrong"),
+    ("Yes penguins can.", "wrong"), ("Penguins cannot fly.\n\nNo.", "right"),
+    ("There is no information about penguins.", "unclear"), ("No information is given.", "unclear"), ("Yes and no.", "unclear"),
+    ("No. Well, yes.\nYes.", "unclear"), ("Penguins are birds.", "unclear"), ("", "wrong")])
+def test_yes_or_no_must_be_the_answer_not_just_a_word(answer, result):
+    assert check_answer("knowledge", answer, "no", "Can penguins fly?", []).result == result
+
+
+@pytest.mark.parametrize("answer", [
+    "The capital is Lyon, although many people think it is Paris.", "Paris is incorrect.", "Paris or Lyon", "Is it Paris? Hmm. It is Lyon.",
+    "The document does not mention Paris.", "Many say Paris, but it is Lyon.", "It could be Lyon or Paris.", "Lyon rather than Paris."])
+def test_a_fact_that_is_only_mentioned_is_unclear(answer):
+    assert check_fact(answer, "Paris").result == "unclear"
+
+
+def test_a_conversion_is_not_a_second_guess():
+    # A real answer to a default question.
+    answer = "The boiling point of water at sea level is **100 degrees Celsius** or **212 degrees Fahrenheit**."
+    assert check_fact(answer, "100 degrees Celsius").result == "right"
+    assert check_fact("It ended in 1945 or 1946.", "1945").result == "unclear"
+
+
+@pytest.mark.parametrize("answer,result", [
+    ("Tom was open because he threw the ball to Jim.", "unclear"), ("Jim threw it to Tom.", "unclear"),
+    ("Jim", "right"), ("Jim was open.", "right")])
+def test_naming_both_alternatives_is_unclear(answer, result):
+    question = "Sentence: Tom threw the ball to Jim because he was open.\nQuestion: Who was open, Tom or Jim?\nAnswer with one name only."
+    assert check_answer("qa", answer, "Jim", question, []).result == result

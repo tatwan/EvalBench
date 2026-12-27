@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.database import engine, Base, SessionLocal
@@ -12,6 +13,7 @@ from backend.routers import settings as settings_router
 from backend.services import dataset_seeder
 from backend.services.ollama import list_models
 from backend.services import storage
+from backend.services.upgrade import mark_as_new, upgrade
 from backend.scoring import meteor as meteor_scoring
 from backend import models as db_models
 from sqlalchemy import text
@@ -37,10 +39,20 @@ def mark_interrupted_runs(db) -> None:
         db.rollback()
 
 
+def prepare_database(engine) -> None:
+    """Upgrade past runs before anything else touches the database, then create what is missing."""
+    path = Path(engine.url.database) if engine.url.database not in (None, "", ":memory:") else None
+    is_new = path is not None and not path.exists()
+    if path:
+        upgrade(path)  # copies the database first, and only then changes it
+    Base.metadata.create_all(bind=engine)
+    if is_new:
+        mark_as_new(path)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Create tables (no-op if they already exist)
-    Base.metadata.create_all(bind=engine)
+    prepare_database(engine)
     db = SessionLocal()
     try:
         # DB Migration: Add error column if missing

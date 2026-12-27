@@ -58,11 +58,15 @@ _PROFILE = """(version 1)
 
 # Runs in the child with the plain interpreter. It must import nothing from the
 # app: that import is what used to make every check time out.
-# Input: 8-digit length, JSON {code, tests}, then a token. The token is read only
+# Input: 8-digit length, JSON {blocks, tests}, then a token. The token is read only
 # after the tests pass, and results go out on a private copy of stdout, so
-# printing "PASS" or exiting early cannot win.
+# printing "PASS" or exiting early does not count as passing.
 _RUNNER = r'''
-import errno, json, os, resource, socket, sys, types
+import __future__, ast, errno, json, os, resource, socket, sys, types
+
+FUTURE = 0
+for name in __future__.all_feature_names:
+    FUTURE |= getattr(__future__, name).compiler_flag
 
 def main():
     read, write, dumps = os.read, os.write, json.dumps
@@ -80,6 +84,42 @@ def main():
             data += part
         return data
 
+    def parse(blocks):
+        """The blocks as one program or, if a loose snippet breaks it, those that parse alone."""
+        try:
+            return [ast.parse("\n".join(blocks), "answer")]
+        except SyntaxError:
+            alone = []
+            for block in blocks:
+                try:
+                    alone.append(ast.parse(block, "answer"))
+                except SyntaxError:
+                    pass
+            if not alone:
+                raise
+            return alone
+
+    def run_answer(blocks, space):
+        """
+        Statement by statement, so that a usage example that fails does not hide a
+        working function: the tests decide. Trying something forbidden still ends it.
+        """
+        for tree in parse(blocks):
+            flags = compile(tree, "answer", "exec").co_flags & FUTURE
+            for statement in tree.body:
+                code = compile(ast.Module([statement], []), "answer", "exec", flags, True)
+                try:
+                    exec(code, space)
+                except BaseException as error:
+                    if why(error) != "failed":
+                        raise
+
+    def why(error):
+        if isinstance(error, (PermissionError, ConnectionError, socket.gaierror)) or (
+                isinstance(error, OSError) and error.errno in (errno.EROFS, errno.ENETUNREACH, errno.ENETDOWN)):
+            return "blocked"
+        return "memory" if isinstance(error, MemoryError) else "failed"
+
     job = json.loads(take(int(take(8))))
     resource.setrlimit(resource.RLIMIT_CPU, (job["cpu"], job["cpu"]))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -87,14 +127,11 @@ def main():
     sys.modules["solution"] = module
     write(out, b"ready\n")
     try:
-        exec(compile(job["code"], "answer", "exec"), module.__dict__)
+        run_answer(job["blocks"], module.__dict__)
         exec(compile(job["tests"], "tests", "exec"), module.__dict__)
         result = {"token": take(32).decode()}
     except BaseException as error:
-        blocked = isinstance(error, (PermissionError, ConnectionError, socket.gaierror)) or (
-            isinstance(error, OSError) and error.errno in (errno.EROFS, errno.ENETUNREACH, errno.ENETDOWN))
-        reason = "blocked" if blocked else "memory" if isinstance(error, MemoryError) else "failed"
-        result = {"reason": reason, "detail": (type(error).__name__ + ": " + str(error))[:500]}
+        result = {"reason": why(error), "detail": (type(error).__name__ + ": " + str(error))[:500]}
     write(out, dumps(result).encode() + b"\n")
     os._exit(0)
 
@@ -140,20 +177,25 @@ def available() -> str | None:
 
 # ── The code itself ───────────────────────────────────────
 
-_FENCE = re.compile(r"^[ \t]*```[ \t]*([\w+#.\-]*)[^\n]*\n(.*?)(?:^[ \t]*```[ \t]*$|\Z)", re.M | re.S)
+_FENCE = re.compile(r"^[ \t]*```[ \t]*([\w+#.\-]*)[^\n]*\n(.*?)(?:^[ \t]*```[^\n]*$|\Z)", re.M | re.S)
+_TAGS = re.compile(r"\[PYTHON\]\s*\n(.*?)(?:\[/PYTHON\]|\Z)", re.S)
+
+
+def _blocks(text: str) -> list[str]:
+    """
+    The Python in an answer, block by block. Blocks marked as Python win over
+    unmarked ones, which are often sample output. No blocks: the text itself.
+    """
+    fenced = [(lang.lower(), body) for lang, body in _FENCE.findall(text)] or [("python", b) for b in _TAGS.findall(text)]
+    if not fenced:
+        return [text]
+    python = [body for lang, body in fenced if lang in ("python", "py", "python3")]
+    unmarked = [body for lang, body in fenced if not lang]
+    return [textwrap.dedent(body).strip("\n") for body in python or unmarked or [body for _, body in fenced]]
 
 
 def strip_fences(text: str) -> str:
-    """
-    The Python in the answer's fenced blocks, joined. Blocks marked as Python win
-    over unmarked ones, which are often sample output. No fences: unchanged.
-    """
-    blocks = [(lang.lower(), textwrap.dedent(body).strip("\n")) for lang, body in _FENCE.findall(text)]
-    if not blocks:
-        return text
-    python = [body for lang, body in blocks if lang in ("python", "py", "python3")]
-    unmarked = [body for lang, body in blocks if not lang]
-    return "\n".join(python or unmarked or [body for _, body in blocks])
+    return "\n".join(_blocks(text))
 
 
 # ── Running it ────────────────────────────────────────────
@@ -191,7 +233,7 @@ def run_code(answer: str, tests: str, time_s: float = 5.0, memory_mb: int = 256)
         return CodeRun(False, "no_sandbox", "No sandbox is available, so the code was not run.")
 
     token = secrets.token_hex(16)
-    job = json.dumps({"code": strip_fences(answer), "tests": tests, "cpu": int(time_s) + 2}).encode()
+    job = json.dumps({"blocks": _blocks(answer), "tests": tests, "cpu": int(time_s) + 2}).encode()
     message = b"%08d" % len(job) + job + token.encode()
 
     with tempfile.TemporaryDirectory(prefix="evalbench-sandbox-") as folder:

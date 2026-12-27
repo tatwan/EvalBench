@@ -4,6 +4,7 @@ import { useDatasets } from "@/hooks/use-datasets";
 import { useArenaLeaderboard } from "@/hooks/use-arena";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { isUnreliable, taskLabel } from "@/lib/runs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card } from "@/components/ui/Card";
 import { ScoreBadge } from "@/components/ui/ScoreBadge";
@@ -85,7 +86,7 @@ export default function Models() {
   const runMap = useMemo(() => Object.fromEntries((runs as any[]).map((r) => [r.id, r])), [runs]);
 
   const modelMeta = useMemo(() => {
-    const successfulResults = (results as any[]).filter((r) => !r.error);
+    const successfulResults = (results as any[]).filter((r) => !r.error && !isUnreliable(runMap[r.runId]));
     const qualityResults = successfulResults.filter((r) => !SPEED_METRICS.has(r.metricName));
     const tasksByModel = new Map<number, Set<string>>();
     successfulResults.forEach((r) => {
@@ -580,7 +581,7 @@ export default function Models() {
                         {meta.strongestTask ? (
                           <div className="flex items-center justify-between text-xs text-muted-foreground">
                             <span>Strongest Task</span>
-                            <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-foreground/80 capitalize">{meta.strongestTask}</span>
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-foreground/80">{taskLabel(meta.strongestTask)}</span>
                           </div>
                         ) : null}
                         <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -693,7 +694,7 @@ export default function Models() {
                         {meta.strongestTask ? (
                           <div className="flex items-center justify-between text-xs text-muted-foreground">
                             <span>Strongest Task</span>
-                            <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-foreground/80 capitalize">{meta.strongestTask}</span>
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-muted text-foreground/80">{taskLabel(meta.strongestTask)}</span>
                           </div>
                         ) : null}
                         <div className="flex items-center justify-between text-xs text-muted-foreground">

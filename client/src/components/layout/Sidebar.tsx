@@ -68,7 +68,7 @@ export function Sidebar() {
         </div>
         <div>
           <div className="font-extrabold text-lg tracking-tight text-foreground">EvalBench</div>
-          <div className="text-[11px] text-foreground/70">v1.0.0 - Local LLM Eval</div>
+          <div className="text-[11px] text-foreground/70">v{__APP_VERSION__} - Local LLM Eval</div>
         </div>
       </div>
 

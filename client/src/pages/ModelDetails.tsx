@@ -9,6 +9,7 @@ import { useDatasets } from "@/hooks/use-datasets";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { isUnreliable, taskLabel } from "@/lib/runs";
 import { Cpu, ArrowLeft, Activity, Clock, CheckCircle2, BarChart3 } from "lucide-react";
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer, Tooltip } from "recharts";
 
@@ -69,8 +70,9 @@ export default function ModelDetails() {
   }, [results, modelId]);
 
   const qualityResults = useMemo(() => {
-    return modelResults.filter((r) => !r.error && !SPEED_METRICS.has(r.metricName));
-  }, [modelResults]);
+    const unreliable = new Set(modelRuns.filter(isUnreliable).map((run) => run.id));
+    return modelResults.filter((r) => !r.error && !SPEED_METRICS.has(r.metricName) && !unreliable.has(r.runId));
+  }, [modelResults, modelRuns]);
 
   const taskSummary = useMemo(() => {
     const byTask = new Map<string, { total: number; count: number; best: number }>();
@@ -226,8 +228,8 @@ export default function ModelDetails() {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         {[
           { label: "Total Runs", value: modelRuns.length, detail: `${taskSet.length || 0} task families · ${qualityResults.length} quality rows`, icon: Activity, tone: "bg-amber-100 text-amber-600" },
-          { label: "Avg Score", value: avgScore !== null ? formatScore(avgScore) : "—", detail: taskSummary.strongestTask ? `Successful quality rows, strongest in ${taskSummary.strongestTask}` : "Successful quality rows only", icon: BarChart3, tone: "bg-emerald-100 text-emerald-600" },
-          { label: "Best Score", value: bestScore !== null ? formatScore(bestScore) : "—", detail: taskSummary.bestTask ? `Best single quality result in ${taskSummary.bestTask}` : "Best single quality result", icon: CheckCircle2, tone: "bg-violet-100 text-violet-600" },
+          { label: "Avg Score", value: avgScore !== null ? formatScore(avgScore) : "—", detail: taskSummary.strongestTask ? `Successful quality rows, strongest in ${taskLabel(taskSummary.strongestTask)}` : "Successful quality rows only", icon: BarChart3, tone: "bg-emerald-100 text-emerald-600" },
+          { label: "Best Score", value: bestScore !== null ? formatScore(bestScore) : "—", detail: taskSummary.bestTask ? `Best single quality result in ${taskLabel(taskSummary.bestTask)}` : "Best single quality result", icon: CheckCircle2, tone: "bg-violet-100 text-violet-600" },
           { label: "Avg Speed", value: avgTps !== null ? `${avgTps.toFixed(1)} t/s` : "—", detail: avgLatency !== null ? `Avg latency ${avgLatency.toFixed(2)}s` : "Latency unavailable", icon: Clock, tone: "bg-sky-100 text-sky-600" },
         ].map((stat) => {
           const Icon = stat.icon;
@@ -291,7 +293,7 @@ export default function ModelDetails() {
                       onClick={() => navigate(`/evaluate/${run.id}`)}
                     >
                       <td className="px-5 py-3 font-mono text-primary">#{run.id}</td>
-                      <td className="px-5 py-3 capitalize">{run.configJson?.taskType ?? "-"}</td>
+                      <td className="px-5 py-3">{taskLabel(run.configJson?.taskType)}</td>
                       <td className="px-5 py-3 text-muted-foreground">{datasetName}</td>
                       <td className="px-5 py-3">
                         <span className={clsx(
@@ -376,7 +378,7 @@ export default function ModelDetails() {
                   <div className="text-[11px] text-muted-foreground">
                     Latest successful raw output
                     {recentOutputRun ? ` from run #${recentOutputRun.id}` : ""}
-                    {recentOutputRun?.configJson?.taskType ? ` (${recentOutputRun.configJson.taskType})` : ""}.
+                    {recentOutputRun?.configJson?.taskType ? ` (${taskLabel(recentOutputRun.configJson.taskType)})` : ""}.
                     This is a sample for inspection, not automatically the model's best-scoring answer.
                   </div>
                   <div className="bg-muted border border-border rounded-lg p-3 text-xs text-muted-foreground whitespace-pre-wrap max-h-[220px] overflow-y-auto">
