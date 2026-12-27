@@ -64,7 +64,8 @@ def upsert_models_from_ollama(db: Session, ollama_models: list[dict]) -> list[db
                 (db_models.ArenaBattle.model_a_id == model.id) | 
                 (db_models.ArenaBattle.model_b_id == model.id)
             ).first() is not None
-            if not has_results and not has_battles:
+            has_answers = db.query(db_models.Answer).filter_by(model_id=model.id).first() is not None
+            if not has_results and not has_battles and not has_answers:
                 db.query(db_models.EloRating).filter_by(model_id=model.id).delete()
                 db.delete(model)
 
@@ -350,12 +351,13 @@ def create_dataset(
 
 
 def dataset_has_results(db: Session, dataset_id: int) -> bool:
-    return (
-        db.query(db_models.EvalResult.id)
-        .join(db_models.GoldenItem, db_models.EvalResult.item_id == db_models.GoldenItem.id)
+    return any(
+        db.query(table.id)
+        .join(db_models.GoldenItem, table.item_id == db_models.GoldenItem.id)
         .filter(db_models.GoldenItem.dataset_id == dataset_id)
         .first()
         is not None
+        for table in (db_models.EvalResult, db_models.Answer)
     )
 
 

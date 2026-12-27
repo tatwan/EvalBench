@@ -1,4 +1,5 @@
 import csv
+import dataclasses
 import io
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -8,10 +9,11 @@ import json
 from collections import defaultdict
 
 from backend.database import get_db
+from backend.scoring import verdict as verdict_rules
 from backend.scoring.stats import calculate_confidence_interval
-from backend.services import storage
+from backend.services import answers, storage
 from backend.services.eval_runner import run_eval, stream_progress
-from backend.schemas import EvalRunOut, EvalRunCreate, EvalRunConfig
+from backend.schemas import EvalRunOut, EvalRunCreate, EvalRunConfig, VerdictOut
 from backend import models as db_models
 
 router = APIRouter(prefix="/api/eval-runs", tags=["eval-runs"])
@@ -265,3 +267,28 @@ def get_eval_stats(run_id: int, db: Session = Depends(get_db)):
         })
         
     return stats_out
+
+
+# These have no right or wrong answers yet, so they show scores and no pick.
+TASKS_WITHOUT_A_PICK = {"summarization", "chat", "translation"}
+
+
+@router.get("/{run_id}/verdict", response_model=VerdictOut)
+def get_verdict(run_id: int, max_gb: float | None = Query(default=None, gt=0), db: Session = Depends(get_db)):
+    """Which local model to use, optionally among those up to max_gb. The page writes the sentence."""
+    run = storage.get_eval_run(db, run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Eval run not found")
+    config = run.config_json or {}
+    contenders = answers.contenders_for_run(db, run)
+
+    # Old runs carry "evidence": no bar was set and models ran under different settings.
+    if config.get("taskType") in TASKS_WITHOUT_A_PICK or config.get("evidence"):
+        return VerdictOut.model_validate(verdict_rules.scores_only(contenders))
+
+    ended = run.status in {"completed", "failed", "cancelled"} and config.get("progressPhase") != "interrupted"
+    if not ended:
+        contenders = [dataclasses.replace(c, results=dict.fromkeys(c.results)) for c in contenders]
+    bar = config.get("bar")
+    return VerdictOut.model_validate(
+        verdict_rules.decide(contenders, verdict_rules.DEFAULT_BAR if bar is None else bar, max_gb))

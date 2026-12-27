@@ -84,6 +84,20 @@ class EvalRunCreate(CamelModel):
     dataset_id: Optional[int] = Field(default=None, gt=0)
 
 
+class VerdictOut(CamelModel):
+    kind: Literal["pick", "none", "waiting", "no_pick_task"]
+    wording: str
+    pick: Optional[int] = None
+    runner_up: Optional[int] = None
+    best: Optional[int] = None
+    bigger: Optional[int] = None
+    split: Optional[tuple[int, int]] = None
+    p_value: Optional[float] = None
+    needs_you: list[tuple[int, int]]  # (model id, item id)
+    scores: dict[int, Optional[int]]
+    total: int
+
+
 class EvalResultOut(CamelModel):
     id: int
     run_id: int

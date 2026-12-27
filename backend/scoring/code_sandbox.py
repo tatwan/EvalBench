@@ -1,0 +1,280 @@
+"""
+Run model-written code, only ever inside a sandbox.
+
+macOS: the built-in sandbox. Elsewhere: Docker, with an image already on the
+machine. With neither, nothing runs and the reason is "no_sandbox".
+
+Apple marks sandbox-exec as deprecated, so everything about it stays in this file.
+"""
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import textwrap
+import threading
+import time
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+
+@dataclass(frozen=True)
+class CodeRun:
+    passed: bool
+    reason: Literal["passed", "failed", "time", "memory", "blocked", "no_sandbox"]
+    detail: str = ""
+
+
+_SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+_POLL_S = 0.03
+_START_S = {"macos": 10.0, "docker": 30.0}
+
+# Later rules win. Signals are denied because code could otherwise kill any of
+# your programs, including this one. Other programs and system services are denied
+# because one of them (`open`, launchd) could start something outside the sandbox.
+_PROFILE = """(version 1)
+(allow default)
+(deny network*)
+(deny file-write*)
+(allow file-write-data (literal "/dev/null"))
+(deny file-read* (subpath (param "HOME")))
+(allow file-read* (subpath (param "PYTHON")) (subpath (param "WORK")))
+(allow file-read-metadata)
+(deny process-fork)
+(deny signal)
+(allow signal (target self))
+(deny appleevent-send)
+(deny process-exec*)
+(allow process-exec* (subpath (param "PYTHON")))
+(deny mach-lookup)
+(deny mach-register)
+(deny job-creation)
+(deny lsopen)
+"""
+
+# Runs in the child with the plain interpreter. It must import nothing from the
+# app: that import is what used to make every check time out.
+# Input: 8-digit length, JSON {code, tests}, then a token. The token is read only
+# after the tests pass, and results go out on a private copy of stdout, so
+# printing "PASS" or exiting early cannot win.
+_RUNNER = r'''
+import errno, json, os, resource, socket, sys, types
+
+def main():
+    read, write, dumps = os.read, os.write, json.dumps
+    source, out = os.dup(0), os.dup(1)
+    null = os.open("/dev/null", os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(null, fd)
+
+    def take(size):
+        data = b""
+        while len(data) < size:
+            part = read(source, size - len(data))
+            if not part:
+                break
+            data += part
+        return data
+
+    job = json.loads(take(int(take(8))))
+    resource.setrlimit(resource.RLIMIT_CPU, (job["cpu"], job["cpu"]))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    module = types.ModuleType("solution")
+    sys.modules["solution"] = module
+    write(out, b"ready\n")
+    try:
+        exec(compile(job["code"], "answer", "exec"), module.__dict__)
+        exec(compile(job["tests"], "tests", "exec"), module.__dict__)
+        result = {"token": take(32).decode()}
+    except BaseException as error:
+        blocked = isinstance(error, (PermissionError, ConnectionError, socket.gaierror)) or (
+            isinstance(error, OSError) and error.errno in (errno.EROFS, errno.ENETUNREACH, errno.ENETDOWN))
+        reason = "blocked" if blocked else "memory" if isinstance(error, MemoryError) else "failed"
+        result = {"reason": reason, "detail": (type(error).__name__ + ": " + str(error))[:500]}
+    write(out, dumps(result).encode() + b"\n")
+    os._exit(0)
+
+main()
+'''
+
+
+# ── Which sandbox ─────────────────────────────────────────
+
+@lru_cache(maxsize=1)
+def _macos_works() -> bool:
+    if sys.platform != "darwin" or not os.path.exists(_SANDBOX_EXEC):
+        return False
+    try:
+        probe = subprocess.run(
+            [_SANDBOX_EXEC, "-p", "(version 1)(allow default)", "/usr/bin/true"],
+            capture_output=True, timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return probe.returncode == 0
+
+
+@lru_cache(maxsize=1)
+def _docker_image() -> str | None:
+    """An official Python image already on this machine. Never downloads one."""
+    try:
+        listed = subprocess.run(
+            ["docker", "images", "--format", "{{.Repository}}:{{.Tag}}"],
+            capture_output=True, text=True, timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    images = [i for i in listed.stdout.split() if re.fullmatch(r"python:3[\w.\-]*", i)]
+    return max(images, default=None)
+
+
+def available() -> str | None:
+    if _macos_works():
+        return "macos"
+    return "docker" if _docker_image() else None
+
+
+# ── The code itself ───────────────────────────────────────
+
+_FENCE = re.compile(r"^[ \t]*```[ \t]*([\w+#.\-]*)[^\n]*\n(.*?)(?:^[ \t]*```[ \t]*$|\Z)", re.M | re.S)
+
+
+def strip_fences(text: str) -> str:
+    """
+    The Python in the answer's fenced blocks, joined. Blocks marked as Python win
+    over unmarked ones, which are often sample output. No fences: unchanged.
+    """
+    blocks = [(lang.lower(), textwrap.dedent(body).strip("\n")) for lang, body in _FENCE.findall(text)]
+    if not blocks:
+        return text
+    python = [body for lang, body in blocks if lang in ("python", "py", "python3")]
+    unmarked = [body for lang, body in blocks if not lang]
+    return "\n".join(python or unmarked or [body for _, body in blocks])
+
+
+# ── Running it ────────────────────────────────────────────
+
+def _command(kind: str, work: Path, memory_mb: int) -> list[str]:
+    if kind == "macos":
+        runner = work / "runner.py"
+        runner.write_text(_RUNNER)
+        python = os.path.realpath(getattr(sys, "_base_executable", None) or sys.executable)
+        return [
+            _SANDBOX_EXEC,
+            "-D", f"HOME={Path.home().resolve()}",
+            "-D", f"PYTHON={Path(sys.base_prefix).resolve()}",
+            "-D", f"WORK={work}",
+            "-p", _PROFILE,
+            python, "-I", "-X", "utf8", str(runner),
+        ]
+    return [
+        "docker", "run", "--rm", "-i", "--pull", "never", "--name", work.name,
+        "--network", "none", "--read-only", "--memory", f"{memory_mb}m", "--memory-swap", f"{memory_mb}m",
+        "--pids-limit", "32", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--user", "65534:65534", _docker_image() or "", "python", "-I", "-X", "utf8", "-c", _RUNNER,
+    ]
+
+
+def _memory_mb(pid: int) -> float:
+    """macOS ignores memory limits, so the parent has to watch."""
+    seen = subprocess.run(["/bin/ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True)
+    return int(seen.stdout.strip() or 0) / 1024
+
+
+def run_code(answer: str, tests: str, time_s: float = 5.0, memory_mb: int = 256) -> CodeRun:
+    kind = available()
+    if kind is None:
+        return CodeRun(False, "no_sandbox", "No sandbox is available, so the code was not run.")
+
+    token = secrets.token_hex(16)
+    job = json.dumps({"code": strip_fences(answer), "tests": tests, "cpu": int(time_s) + 2}).encode()
+    message = b"%08d" % len(job) + job + token.encode()
+
+    with tempfile.TemporaryDirectory(prefix="evalbench-sandbox-") as folder:
+        work = Path(folder).resolve()
+        proc = subprocess.Popen(
+            _command(kind, work, memory_mb), cwd=work, env={"PATH": os.environ.get("PATH", "")} if kind == "docker" else {},
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+        )
+        output = bytearray()
+        threads = [
+            threading.Thread(target=_send, args=(proc, message), daemon=True),
+            threading.Thread(target=_receive, args=(proc, output), daemon=True),
+        ]
+        for thread in threads:
+            thread.start()
+        try:
+            stopped = _watch(kind, proc, output, time_s, memory_mb)
+        finally:
+            _stop(kind, proc, work.name)
+            for thread in threads:
+                thread.join(2)
+            errors = proc.stderr.read(2000).decode(errors="replace").strip() if proc.stderr else ""
+            for pipe in (proc.stdout, proc.stderr):
+                if pipe:
+                    pipe.close()
+
+    if stopped:
+        return stopped
+    ready, _, rest = bytes(output).partition(b"\n")
+    if ready != b"ready":
+        return CodeRun(False, "no_sandbox", f"The sandbox did not start. {errors}".strip())
+    try:
+        result = json.loads(rest)
+    except ValueError:
+        if kind == "docker" and proc.returncode == 137:
+            return CodeRun(False, "memory", f"It used more than {memory_mb} MB.")
+        return CodeRun(False, "failed", "It stopped before the tests finished.")
+    if result.get("token") == token:
+        return CodeRun(True, "passed")
+    reason = result.get("reason")
+    if reason not in ("failed", "blocked", "memory"):
+        reason = "failed"
+    return CodeRun(False, reason, str(result.get("detail", "")))
+
+
+def _watch(kind: str, proc: subprocess.Popen, output: bytearray, time_s: float, memory_mb: int) -> CodeRun | None:
+    """Wait for the child to end. Returns a result only if it had to be stopped."""
+    deadline, ready = time.monotonic() + _START_S[kind], False
+    while True:
+        try:
+            proc.wait(_POLL_S)
+            return None
+        except subprocess.TimeoutExpired:
+            pass
+        if not ready and b"\n" in output:
+            ready, deadline = True, time.monotonic() + time_s
+        if time.monotonic() > deadline:
+            if not ready:
+                return CodeRun(False, "no_sandbox", "The sandbox took too long to start.")
+            return CodeRun(False, "time", f"It was still running after {time_s:g} seconds.")
+        if kind == "macos" and _memory_mb(proc.pid) > memory_mb:
+            return CodeRun(False, "memory", f"It used more than {memory_mb} MB.")
+
+
+def _stop(kind: str, proc: subprocess.Popen, name: str) -> None:
+    if proc.poll() is None:
+        if kind == "docker":
+            subprocess.run(["docker", "kill", name], capture_output=True, timeout=20)
+        proc.kill()
+    proc.wait()
+
+
+def _send(proc: subprocess.Popen, message: bytes) -> None:
+    try:
+        with proc.stdin as pipe:
+            pipe.write(message)
+    except OSError:
+        pass  # the child ended first; its output says why
+
+
+def _receive(proc: subprocess.Popen, output: bytearray) -> None:
+    while len(output) < 65536:
+        part = os.read(proc.stdout.fileno(), 4096)
+        if not part:
+            return
+        output += part

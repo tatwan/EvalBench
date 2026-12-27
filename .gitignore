@@ -70,3 +70,6 @@ runs.json
 .CURRENT_STATE.md
 .FUTURE_PLAN.md
 final_task_list.md
+
+# Internal design and planning papers (Local Only)
+design/

@@ -1,0 +1,632 @@
+[
+ {
+  "run_id": 2,
+  "model": "gpt-5.4-nano",
+  "item_id": 51,
+  "question": "Q: Natalia sold clips to 48 of her friends in April, and then she sold half as many clips in May. How many clips did Natalia sell altogether?",
+  "expected": "72",
+  "answer": "In April, she sold **48** clips.  \nIn May, she sold half as many: \\(48 \\div 2 = 24\\) clips.  \nTotal for both months: \\(48 + 24 = 72\\) clips.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "gpt-5.4-nano",
+  "item_id": 52,
+  "question": "Q: Weng earns $12 an hour for babysitting. Yesterday, she just did 50 minutes of babysitting. How much did she earn?",
+  "expected": "10",
+  "answer": "Weng earned **$12 per hour**.\n\n50 minutes is \\( \\frac{50}{60} = \\frac{5}{6} \\) of an hour.\n\nSo her earnings were:\n\\[\n12 \\times \\frac{5}{6} = 10\n\\]\n\n**She earned $10.**",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "gpt-5.4-nano",
+  "item_id": 53,
+  "question": "Q: Betty is saving money for a new wallet which costs $100. Betty has only half of the money she needs. Her parents gave her $15, and her grandparents gave her twice as much as her parents. How much more money does Betty need to buy the wallet?",
+  "expected": "5",
+  "answer": "Betty needs $100 total and currently has only half of that, so she has:\n\n- Half of $100 = $50\n\nShe also received:\n- Parents: $15\n- Grandparents: twice as much as parents = $2 × $15 = $30\n\nTotal money after gifts:\n- $50 + $15 + $30 = $95\n\nMoney still needed:\n- $100 − $95 = **$5**",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "gpt-5.4-nano",
+  "item_id": 54,
+  "question": "Q: A typical apple tree produces 150 apples in a season. If an orchard has 20 rows of trees, and each row has 10 trees, how many apples does the orchard produce in a season?",
+  "expected": "30000",
+  "answer": "Each tree produces 150 apples.  \nTotal trees = 20 rows × 10 trees per row = 200 trees.  \nOrchard production = 200 × 150 = **30,000 apples** in a season.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "gpt-5.4-nano",
+  "item_id": 55,
+  "question": "Q: John drives a car at a constant speed of 60 miles per hour. How long will it take him to travel 210 miles?",
+  "expected": "3.5",
+  "answer": "At 60 miles per hour, the time is:\n\n\\[\n\\text{time}=\\frac{\\text{distance}}{\\text{speed}}=\\frac{210}{60}=3.5 \\text{ hours}\n\\]\n\nSo, it will take **3.5 hours** (which is **3 hours 30 minutes**).",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "gpt-5.4-nano",
+  "item_id": 56,
+  "question": "Q: A bakery sells pies for $12 each. Special orders cost $15 each. On Monday, they sold 30 regular pies and 10 special orders. What was the total revenue?",
+  "expected": "510",
+  "answer": "Regular pies: \\(30 \\times 12 = 360\\) dollars  \nSpecial orders: \\(10 \\times 15 = 150\\) dollars  \n\nTotal revenue: \\(360 + 150 = 510\\) dollars.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "gpt-5.4-nano",
+  "item_id": 57,
+  "question": "Q: A library has a collection of 5000 books. They buy 250 new books every month but discard 50 old books every month. How many books will the library have after exactly 2 years?",
+  "expected": "9800",
+  "answer": "2 years = 24 months.\n\nEach month the library’s net change is \\(250 - 50 = 200\\) books.\n\nTotal after 24 months:\n\\[\n5000 + 24 \\times 200 = 5000 + 4800 = 9800\n\\]\n\n**Answer: 9800 books.**",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "gpt-5.4-nano",
+  "item_id": 58,
+  "question": "Q: Mark has a garden measuring 10 meters by 12 meters. He wants to fence the entire perimeter twice. How many meters of fencing does he need?",
+  "expected": "88",
+  "answer": "The perimeter of a 10 m by 12 m garden is  \n\\(2(10 + 12) = 2 \\times 22 = 44\\) meters.\n\nFencing the perimeter twice means  \n\\(44 \\times 2 = 88\\) meters.\n\n**Answer: 88 meters**",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "gpt-5.4-nano",
+  "item_id": 59,
+  "question": "Q: A local charity receives donations. On Monday they got $400. On Tuesday they got twice as much as Monday. On Wednesday they got half of what they got on Tuesday. What is the total received across the 3 days?",
+  "expected": "1600",
+  "answer": "Monday: \\$400  \nTuesday: twice of Monday = \\(2 \\times 400 = \\$800\\)  \nWednesday: half of Tuesday = \\(\\frac{1}{2} \\times 800 = \\$400\\)\n\nTotal across 3 days: \\(400 + 800 + 400 = \\$1600\\).",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "gpt-5.4-nano",
+  "item_id": 60,
+  "question": "Q: Sam buys 3 shirts for $15 each and 2 pairs of pants for $25 each. If he has a 10% off coupon for his entire purchase, how much does he spend?",
+  "expected": "85.5",
+  "answer": "Sam’s total before the coupon is:\n\n- Shirts: \\(3 \\times 15 = 45\\)\n- Pants: \\(2 \\times 25 = 50\\)\n- Total: \\(45 + 50 = 95\\)\n\nA 10% off coupon means he pays \\(90\\%\\) of the total:\n\n\\[\n0.9 \\times 95 = 85.5\n\\]\n\n**He spends \\(\\$85.50\\).**",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "llama3.2:3b",
+  "item_id": 51,
+  "question": "Q: Natalia sold clips to 48 of her friends in April, and then she sold half as many clips in May. How many clips did Natalia sell altogether?",
+  "expected": "72",
+  "answer": "To find the total number of clips Natalia sold, we need to add the clips she sold in April and May.\n\nShe sold 48 clips in April.\nIn May, she sold half as many clips as in April, so she sold 48 / 2 = 24 clips.\n\nTotal clips sold = 48 (April) + 24 (May)\n= 72\n\nSo, Natalia sold a total of 72 clips.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "llama3.2:3b",
+  "item_id": 52,
+  "question": "Q: Weng earns $12 an hour for babysitting. Yesterday, she just did 50 minutes of babysitting. How much did she earn?",
+  "expected": "10",
+  "answer": "To find out how much Weng earned, we need to calculate her earnings per minute first.\n\nSince she earns $12 an hour and there are 60 minutes in an hour, we can divide $12 by 60:\n\n$12 ÷ 60 = $0.20 per minute\n\nNow that we know her earnings per minute, we can multiply it by the number of minutes she worked (50):\n\n$0.20 per minute × 50 minutes = $10\n\nWeng earned $10 for babysitting yesterday.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "llama3.2:3b",
+  "item_id": 53,
+  "question": "Q: Betty is saving money for a new wallet which costs $100. Betty has only half of the money she needs. Her parents gave her $15, and her grandparents gave her twice as much as her parents. How much more money does Betty need to buy the wallet?",
+  "expected": "5",
+  "answer": "To solve this problem, we need to find out how much money Betty currently has and then calculate how much more she needs.\n\nBetty starts with half of what she needs: $100 / 2 = $50.\n\nHer parents gave her $15. So now, she has $50 + $15 = $65.\n\nHer grandparents gave her twice as much as her parents, so they gave her $15 x 2 = $30. Now, Betty has $65 + $30 = $95.\n\nSince the wallet costs $100 and Betty only has $95, we need to subtract the amount she has from the total cost to find out how much more money she needs:\n\n$100 (wallet cost) - $95 (Betty's savings) = $5\n\nTherefore, Betty needs $5 more to buy the wallet.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "llama3.2:3b",
+  "item_id": 54,
+  "question": "Q: A typical apple tree produces 150 apples in a season. If an orchard has 20 rows of trees, and each row has 10 trees, how many apples does the orchard produce in a season?",
+  "expected": "30000",
+  "answer": "To find out how many apples the orchard produces, we need to multiply the number of apples produced by one tree by the total number of trees.\n\nFirst, let's calculate the total number of trees:\n\n20 rows x 10 trees per row = 200 trees\n\nNow, multiply the number of apples produced by one tree (150) by the total number of trees (200):\n\n150 apples/tree x 200 trees = 30,000 apples\n\nSo, the orchard produces 30,000 apples in a season.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "llama3.2:3b",
+  "item_id": 55,
+  "question": "Q: John drives a car at a constant speed of 60 miles per hour. How long will it take him to travel 210 miles?",
+  "expected": "3.5",
+  "answer": "To find the time it takes for John to travel 210 miles, we need to use the formula:\n\nTime = Distance / Speed\n\nIn this case, the distance is 210 miles and the speed is 60 miles per hour.\n\nTime = 210 miles / 60 mph\nTime = 3.5 hours\n\nSo, it will take John approximately 3.5 hours to travel 210 miles at a constant speed of 60 miles per hour.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "llama3.2:3b",
+  "item_id": 56,
+  "question": "Q: A bakery sells pies for $12 each. Special orders cost $15 each. On Monday, they sold 30 regular pies and 10 special orders. What was the total revenue?",
+  "expected": "510",
+  "answer": "To find the total revenue, we need to calculate the revenue from regular pies and special orders separately, then add them together.\n\nRegular pies: \nNumber of pies = 30\nPrice per pie = $12\nRevenue from regular pies = 30 x $12 = $360\n\nSpecial orders:\nNumber of orders = 10\nPrice per order = $15\nRevenue from special orders = 10 x $15 = $150\n\nTotal revenue = Revenue from regular pies + Revenue from special orders\n= $360 + $150\n= $510",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "llama3.2:3b",
+  "item_id": 57,
+  "question": "Q: A library has a collection of 5000 books. They buy 250 new books every month but discard 50 old books every month. How many books will the library have after exactly 2 years?",
+  "expected": "9800",
+  "answer": "To find out how many books the library will have after 2 years, we need to calculate the number of new books added and subtracted over this period.\n\nThe library buys 250 new books each month, so in 12 months (1 year), it will add:\n\n250 * 12 = 3000 new books\n\nHowever, they discard 50 old books every month. In 12 months, they will discard:\n\n50 * 12 = 600 old books\n\nSo, the net gain after 1 year is:\n\n3000 - 600 = 2400 books\n\nSince this process repeats for another year, we multiply the net gain by 2:\n\n2400 * 2 = 4800 new books added\n600 * 2 = 1200 old books discarded\n\nNow, let's add these to the initial number of books:\n\n5000 (initial) + 4800 (new) - 1200 (old) = 6800\n\nTherefore, after exactly 2 years, the library will have 6800 books.",
+  "right": false
+ },
+ {
+  "run_id": 2,
+  "model": "llama3.2:3b",
+  "item_id": 58,
+  "question": "Q: Mark has a garden measuring 10 meters by 12 meters. He wants to fence the entire perimeter twice. How many meters of fencing does he need?",
+  "expected": "88",
+  "answer": "To find the total amount of fencing needed, first calculate the perimeter of the garden:\n\nPerimeter = 2(l + w)\n= 2(10 + 12)\n= 2 x 22\n= 44 meters\n\nSince Mark wants to fence the entire perimeter twice, multiply the perimeter by 2:\n\nTotal length of fencing needed = 44 x 2\n= 88 meters",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "llama3.2:3b",
+  "item_id": 59,
+  "question": "Q: A local charity receives donations. On Monday they got $400. On Tuesday they got twice as much as Monday. On Wednesday they got half of what they got on Tuesday. What is the total received across the 3 days?",
+  "expected": "1600",
+  "answer": "To find the total amount received, we need to calculate the amount received each day and then add them up.\n\nOn Monday, the charity received $400.\nOn Tuesday, they received twice as much as Monday, so it's 2 x $400 = $800.\nOn Wednesday, they received half of what they got on Tuesday, so it's $800 / 2 = $400.\n\nNow, let's add up the amounts:\n\n$400 (Monday) + $800 (Tuesday) + $400 (Wednesday) = $1,600\n\nThe total amount received across the 3 days is $1,600.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "llama3.2:3b",
+  "item_id": 60,
+  "question": "Q: Sam buys 3 shirts for $15 each and 2 pairs of pants for $25 each. If he has a 10% off coupon for his entire purchase, how much does he spend?",
+  "expected": "85.5",
+  "answer": "To find the total amount Sam spent, first calculate the cost of the items:\n\nShirts: 3 x $15 = $45\nPants: 2 x $25 = $50\nTotal cost before discount: $45 + $50 = $95\n\nNext, apply the 10% off coupon to the total cost:\n$95 x 0.1 = $9.50 (discount)\n$95 - $9.50 = $85.50 (total cost after discount)\n\nSam spent $85.50.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "mistral-nemo:latest",
+  "item_id": 51,
+  "question": "Q: Natalia sold clips to 48 of her friends in April, and then she sold half as many clips in May. How many clips did Natalia sell altogether?",
+  "expected": "72",
+  "answer": "In April, Natalia sold clips to 48 of her friends.\n\nIn May, she sold half as many clips as in April, so:\nHalf of 48 is 48 / 2 = 24 clips.\n\nAltogether, Natalia sold:\nApril's sales + May's sales = 48 clips + 24 clips = 72 clips.\n\nNatalia sold 72 clips altogether.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "mistral-nemo:latest",
+  "item_id": 52,
+  "question": "Q: Weng earns $12 an hour for babysitting. Yesterday, she just did 50 minutes of babysitting. How much did she earn?",
+  "expected": "10",
+  "answer": "To calculate how much Weng earned for 50 minutes of babysitting, we first need to determine her hourly rate in terms of minutes.\n\nSince there are 60 minutes in an hour and she earns $12 per hour, we can calculate her minute rate as follows:\n\n$12/hour ÷ 60 minutes/hour = $0.20/minute\n\nNow that we know she earns $0.20 for every minute of babysitting, we can calculate how much she earned for 50 minutes:\n\n$0.20/minute × 50 minutes = $10\n\nTherefore, Weng earned $10 for 50 minutes of babysitting yesterday.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "mistral-nemo:latest",
+  "item_id": 53,
+  "question": "Q: Betty is saving money for a new wallet which costs $100. Betty has only half of the money she needs. Her parents gave her $15, and her grandparents gave her twice as much as her parents. How much more money does Betty need to buy the wallet?",
+  "expected": "5",
+  "answer": "Betty's grandparents gave her twice as much as her parents, so they gave her 2 * $15 = $30.\n\nBetty has received a total of $15 from her parents and $30 from her grandparents, which adds up to $15 + $30 = $45.\n\nSince Betty needs half the money for the wallet, she already has half of $100, which is $100 / 2 = $50.\n\nBetty has more than enough money for the wallet since she has $45 and only needs half of that amount. Therefore, Betty does not need any more money to buy the wallet; in fact, she has exceeded what she needs by $45 - ($50 / 2) = $45 - $25 = $20.\n\nBetty has enough money for the wallet; she actually has $20 more than necessary.",
+  "right": false
+ },
+ {
+  "run_id": 2,
+  "model": "mistral-nemo:latest",
+  "item_id": 54,
+  "question": "Q: A typical apple tree produces 150 apples in a season. If an orchard has 20 rows of trees, and each row has 10 trees, how many apples does the orchard produce in a season?",
+  "expected": "30000",
+  "answer": "First, let's calculate the total number of trees in the orchard:\n\nNumber of trees = Number of rows × Trees per row\n               = 20 rows × 10 trees/row\n               = 200 trees\n\nNow that we know there are 200 trees in the orchard, we can calculate the total number of apples produced by multiplying the number of apples each tree produces by the total number of trees:\n\nTotal apples = Apples per tree × Number of trees\n             = 150 apples/tree × 200 trees\n             = 30,000 apples\n\nSo, the orchard produces 30,000 apples in a season.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "mistral-nemo:latest",
+  "item_id": 55,
+  "question": "Q: John drives a car at a constant speed of 60 miles per hour. How long will it take him to travel 210 miles?",
+  "expected": "3.5",
+  "answer": "To find out how long it takes John to travel 210 miles at a constant speed of 60 miles per hour, we can use the formula:\n\nTime = Distance / Speed\n\nPlugging in the given values:\n\nTime = 210 miles / 60 mph\n     = 3.5 hours\n\nSo, it will take John 3.5 hours to travel 210 miles at a constant speed of 60 miles per hour.\n\nFinal answer: It takes John 3.5 hours.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "mistral-nemo:latest",
+  "item_id": 56,
+  "question": "Q: A bakery sells pies for $12 each. Special orders cost $15 each. On Monday, they sold 30 regular pies and 10 special orders. What was the total revenue?",
+  "expected": "510",
+  "answer": "To calculate the total revenue, we need to multiply the number of pies sold by their respective prices and then add them together.\n\nFor the regular pies:\nNumber of regular pies sold = 30\nPrice per regular pie = $12\n\nRevenue from regular pies = Number of regular pies sold × Price per regular pie\nRevenue from regular pies = 30 × $12\nRevenue from regular pies = $360\n\nFor the special orders:\nNumber of special orders sold = 10\nPrice per special order = $15\n\nRevenue from special orders = Number of special orders sold × Price per special order\nRevenue from special orders = 10 × $15\nRevenue from special orders = $150\n\nNow, we add the revenue from regular pies and special orders to get the total revenue:\nTotal revenue = Revenue from regular pies + Revenue from special orders\nTotal revenue = $360 + $150\nTotal revenue = $510\n\nThe bakery's total revenue for Monday was $510.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "mistral-nemo:latest",
+  "item_id": 57,
+  "question": "Q: A library has a collection of 5000 books. They buy 250 new books every month but discard 50 old books every month. How many books will the library have after exactly 2 years?",
+  "expected": "9800",
+  "answer": "First, let's calculate how many months are in 2 years:\n\n2 years * 12 months/year = 24 months\n\nNow, let's calculate the net increase of books each month:\n\nNew books bought per month - Old books discarded per month\n= 250 books/month - 50 books/month\n= 200 books/month\n\nNext, we'll calculate the total number of books added to the collection over the course of 24 months:\n\nTotal increase = Net increase per month * Number of months\n= 200 books/month * 24 months\n= 4800 books\n\nFinally, let's find out how many books will be in the library after exactly 2 years by adding this increase to the initial collection:\n\nInitial collection + Total increase\n= 5000 books + 4800 books\n= 9800 books\n\nSo, after exactly 2 years, the library will have a total of 9800 books.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "mistral-nemo:latest",
+  "item_id": 58,
+  "question": "Q: Mark has a garden measuring 10 meters by 12 meters. He wants to fence the entire perimeter twice. How many meters of fencing does he need?",
+  "expected": "88",
+  "answer": "First, let's calculate the perimeter of Mark's garden:\n\nPerimeter = 2 * (Length + Width)\n          = 2 * (10 m + 12 m)\n          = 2 * 22 m\n          = 44 m\n\nSince Mark wants to fence the entire perimeter twice, we need to double this amount:\n\nTotal fencing needed = Perimeter * 2\n                     = 44 m * 2\n                     = 88 m\n\nMark needs 88 meters of fencing to go around his garden twice.",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "mistral-nemo:latest",
+  "item_id": 59,
+  "question": "Q: A local charity receives donations. On Monday they got $400. On Tuesday they got twice as much as Monday. On Wednesday they got half of what they got on Tuesday. What is the total received across the 3 days?",
+  "expected": "1600",
+  "answer": "On Monday, the charity received $400.\n\nOn Tuesday, they received twice as much as Monday, so:\n$400 * 2 = $800\n\nOn Wednesday, they received half of what they got on Tuesday, so:\n$800 / 2 = $400\n\nTo find the total received across the three days, we add the amounts together:\nMonday: $400\nTuesday: $800\nWednesday: $400\n\nTotal = $400 + $800 + $400 = $1600",
+  "right": true
+ },
+ {
+  "run_id": 2,
+  "model": "mistral-nemo:latest",
+  "item_id": 60,
+  "question": "Q: Sam buys 3 shirts for $15 each and 2 pairs of pants for $25 each. If he has a 10% off coupon for his entire purchase, how much does he spend?",
+  "expected": "85.5",
+  "answer": "First, let's calculate the total cost of the shirts and pants before the discount:\n\nCost of shirts = 3 shirts * $15/shirt = $45\nCost of pants = 2 pairs of pants * $25/pair = $50\n\nTotal cost before discount = Cost of shirts + Cost of pants\nTotal cost before discount = $45 + $50 = $95\n\nNow, let's calculate the discount amount:\n\nDiscount amount = Total cost before discount * Discount rate\nDiscount amount = $95 * 10% = $9.5\n\nFinally, let's subtract the discount from the total cost before discount to find out how much Sam spends:\n\nTotal cost after discount = Total cost before discount - Discount amount\nTotal cost after discount = $95 - $9.5 = $85.5\n\nSo, Sam spends $85.5 on his purchase.",
+  "right": true
+ },
+ {
+  "run_id": 8,
+  "model": "codellama:7b",
+  "item_id": 51,
+  "question": "Q: Natalia sold clips to 48 of her friends in April, and then she sold half as many clips in May. How many clips did Natalia sell altogether?",
+  "expected": "72",
+  "answer": "\nA: To find out how many clips Natalia sold altogether, we need to add the number of clips she sold in April to the number of clips she sold in May.\n\nIn April, Natalia sold 48 clips. In May, she sold half as many clips, which is 24 clips. Therefore, the total number of clips Natalia sold is:\n\n48 + 24 = 72\n\nSo, Natalia sold a total of 72 clips.",
+  "right": true
+ },
+ {
+  "run_id": 8,
+  "model": "codellama:7b",
+  "item_id": 52,
+  "question": "Q: Weng earns $12 an hour for babysitting. Yesterday, she just did 50 minutes of babysitting. How much did she earn?",
+  "expected": "10",
+  "answer": "\nA: If Weng earns $12 per hour and does 50 minutes of babysitting, then she would have earned $12 \\* 60 / 50 = $8 per minute of babysitting. Since she did 50 minutes, she would have earned $8 \\* 50 = $400 in total.",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "codellama:7b",
+  "item_id": 53,
+  "question": "Q: Betty is saving money for a new wallet which costs $100. Betty has only half of the money she needs. Her parents gave her $15, and her grandparents gave her twice as much as her parents. How much more money does Betty need to buy the wallet?",
+  "expected": "5",
+  "answer": "  A: To find out how much more money Betty needs to buy the wallet, we need to calculate the total amount of money she has been given by her parents and grandparents.\n\nBetty's parents gave her $15, so she has $15 + $0 = $15 in total.\n\nHer grandparents gave her twice as much as her parents, which is twice($15) = $30. So Betty has $15 + $30 = $45 in total.\n\nBetty needs to buy a wallet that costs $100, so she still needs an additional $55 ($100 - $45).\n\nTherefore, Betty needs an additional $55 more money to buy the wallet.",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "codellama:7b",
+  "item_id": 54,
+  "question": "Q: A typical apple tree produces 150 apples in a season. If an orchard has 20 rows of trees, and each row has 10 trees, how many apples does the orchard produce in a season?",
+  "expected": "30000",
+  "answer": "\nA: The total number of apples produced by the orchard in a season is:\n\n150 x 20 (rows) x 10 (trees per row) = 3000 apples\n\nTherefore, the orchard produces 3000 apples in a season.",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "codellama:7b",
+  "item_id": 55,
+  "question": "Q: John drives a car at a constant speed of 60 miles per hour. How long will it take him to travel 210 miles?",
+  "expected": "3.5",
+  "answer": "\nA: The distance traveled by John's car is directly proportional to the time taken, so if he takes t hours, he will travel a distance of 60t miles. Therefore, the time it will take John to travel 210 miles is:\n\nt = 210 / 60 = 3.75 hours\n\nSo, it will take John approximately 3 hours and 45 minutes to travel 210 miles at a constant speed of 60 miles per hour.",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "codellama:7b",
+  "item_id": 56,
+  "question": "Q: A bakery sells pies for $12 each. Special orders cost $15 each. On Monday, they sold 30 regular pies and 10 special orders. What was the total revenue?",
+  "expected": "510",
+  "answer": "\nLet's first calculate the revenue from the regular orders:\n\nRegular pie price = $12 per pie\nNumber of regular pies sold = 30\nTotal revenue from regular orders = 30 x $12 = $360\n\nNow, let's calculate the revenue from the special orders:\n\nSpecial pie price = $15 per pie\nNumber of special orders = 10\nTotal revenue from special orders = 10 x $15 = $150\n\nTotal revenue = $360 (regular) + $150 (special) = $510",
+  "right": true
+ },
+ {
+  "run_id": 8,
+  "model": "codellama:7b",
+  "item_id": 57,
+  "question": "Q: A library has a collection of 5000 books. They buy 250 new books every month but discard 50 old books every month. How many books will the library have after exactly 2 years?",
+  "expected": "9800",
+  "answer": "  The library will have 5000 books initially, and after one year it will have 5000 - 50 = 4950 books. After another year, they will have 4950 + 250 = 5190 books.",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "codellama:7b",
+  "item_id": 58,
+  "question": "Q: Mark has a garden measuring 10 meters by 12 meters. He wants to fence the entire perimeter twice. How many meters of fencing does he need?",
+  "expected": "88",
+  "answer": "  A: To calculate the total length of fencing needed, we can multiply the length and width of the garden together. The garden has a total area of 10 x 12 = 120 square meters. Since Mark wants to fence the entire perimeter twice, he will need two times this amount of fencing. So, he needs 240 meters of fencing in total.",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "codellama:7b",
+  "item_id": 59,
+  "question": "Q: A local charity receives donations. On Monday they got $400. On Tuesday they got twice as much as Monday. On Wednesday they got half of what they got on Tuesday. What is the total received across the 3 days?",
+  "expected": "1600",
+  "answer": "\nLet's say the charity received x dollars on Monday, y dollars on Tuesday, and z dollars on Wednesday. We know that the amount on Tuesday was twice as much as on Monday, so we can write an equation to represent this:\n\ny = 2x\n\nWe also know that the amount on Wednesday was half of what they got on Tuesday, so we can write another equation:\n\nz = x/2\n\nNow we have two equations and three unknowns. Can you solve for x, y, and z?",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "codellama:7b",
+  "item_id": 60,
+  "question": "Q: Sam buys 3 shirts for $15 each and 2 pairs of pants for $25 each. If he has a 10% off coupon for his entire purchase, how much does he spend?",
+  "expected": "85.5",
+  "answer": "\nA: The total cost of the items is:\n\n3 shirts x $15 = $45\n2 pairs of pants x $25 = $50\nTotal cost = $95\n\nIf Sam has a 10% off coupon, he will pay:\n\n$95 x (1 - 0.10) = $89.50\n\nTherefore, Sam spends $89.50 on his purchase.",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "deepseek-coder:1.3b",
+  "item_id": 51,
+  "question": "Q: Natalia sold clips to 48 of her friends in April, and then she sold half as many clips in May. How many clips did Natalia sell altogether?",
+  "expected": "72",
+  "answer": "Here is a Python program that calculates the total number of clips Natalia sells over both months.\n\n```python\n# Number of clip sales each month\napril_sales = 48  # Clips sold in April (each person)\nmay_half_monthly = april_sales / 2   # Half monthly Sales for May when all people are online and busy at the same time. This is because Natalia only goes to her friends one week, so she can carry away a lot of clips in this month before going home\nmay_half = 5 * may_half_monthly    # Total sales from both months after half each person sold once per day online 2 weeks ago (which was during the busy period). This is because Natalia carries as much clip around weekly and then carrys away some when she goes back to home.\n# Calculate total clips for all month's sale: April + May Half Monthly Sale = Total sales in two months + 50% of a half-month (to account the busy period during which Natalia carries as much clip)\ntotal_clips = 2 * april_sales / 4.376198 := ~= total clips sold till May, when all people are online and in action at different times of day - approximately around ~0:5-hour shift on weekdays or a small portion each night from Sunday to Saturday\ntotal = april_sales + may_half   # Total sales over two months (April plus half the amount sold during May)  := total clips Natalia sells in one month and then next. So, we add April sale for January'2019 with a little bit of \"busy period\" when she carries as much clip\nprint(total_clips + 48 + may_half / (5 * 3))   # Adding the sales from May to calculate total clips sold over two months := Natalia sells approximately ~160-279 Clips in one month and then next. So, we add April sale for January'2019 with a little bit of \"busy period\" when she carries as much clip\n``` \nThis program calculates the total sales considering both June (April + May Half Monthly Sale) to November(July), but only accounts for Natalia carrying and selling clips in online action during weekdays. The result is approximately around ~160-279 Clips, which represent a significant portion of her daily earnings with busy periods when she carries as much clip on different timescale (from Monday to Sunday).\n",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "deepseek-coder:1.3b",
+  "item_id": 52,
+  "question": "Q: Weng earns $12 an hour for babysitting. Yesterday, she just did 50 minutes of babysitting. How much did she earn?",
+  "expected": "10",
+  "answer": "Here is a Python program that calculates how much he earned based on the hours and duration worked in past few days (assumed to be working at $12/hour). This assumes Weng only works during work time, which may not always occur given her shift. In reality we would need more information about when she starts or stops as well:\n```python \ndef calculate_earnings(hours_worked):     # hours worked in a day is inputted here  \n    hourly_rate = 12                      # assuming one earns $12 per hour for babysitting, and works only during this time.     \n    overtime = (60 - hours_worked) / 5         # calculate the number of extra minutes Weng worked beyond her regular work schedule  \n    \t                             \t# ie how many times she spent more than usual in a day to earn an hourly pay and get paid one-halfhour.   \n                                                                                                             \t   \t       \t\t                  \t\t\t\t\t      \t\t\t\t       \t     \t\t\t     \t  # 24 hours are assumed, assume Weng works all of the time except for her shift  \t        \t# this will give us how much extra work she did beyond normal working schedule (in minutes) and then convert it to hourly.   \n    \t\t\t\t\t\t\t            \t\t             \t       \t   \t\t\t\t\t                    \t\t\t\t\t\t\t\t\t\t\t                     \t\t\t\t     \t  # calculating total earnings – This includes overtime pay, which is not included in her regular salary  \t          \t# Weng's weekly earning for the past two days was only $50 (as stated). So we assume that she worked all day.\n    \treturn hours_worked * hourly_rate + ((overtime) / 6 - overtime/24)*hourly_rate*1.5   # This is how much Weng earned from regular work and her extra time, which can cover up the missing part of pay in one-halfday period\n```   \t\t\t\t\t\t\t\t\t    \t\t      \t        \t     \t \t   \t\t\t     \t       \t# The function now returns total earnings for a given number of hours worked (input). It first calculates how much overtime was done if she works more than usual, and then adds this to the regular hourly rate.  ###  \n```python   \t\t\t\t\t\t\t\t\t    \t\t      \t        \t     \t \t   \t\t\t     \t       \t# The function now returns total earnings for a given number of hours worked (input). It first calculates how much overtime was done if she works more than usual, and then adds this to the regular hourly rate.  ###\n",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "deepseek-coder:1.3b",
+  "item_id": 53,
+  "question": "Q: Betty is saving money for a new wallet which costs $100. Betty has only half of the money she needs. Her parents gave her $15, and her grandparents gave her twice as much as her parents. How much more money does Betty need to buy the wallet?",
+  "expected": "5",
+  "answer": "Here is Python code that calculates how many additional dollars you'd need for bettering balance in your saving account after paying $20 of parental contributions (half from each) and then doubling it because she has been given twice as much. \nThis program uses an equation to solve the problem, where 'x' is Betty’s current savings: `(15 + 3*y)/4`. Where y represents her additional money needed for parental contributions (half of its value). Let me know if you have any other questions or need further clarifications!\n",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "deepseek-coder:1.3b",
+  "item_id": 54,
+  "question": "Q: A typical apple tree produces 150 apples in a season. If an orchard has 20 rows of trees, and each row has 10 trees, how many apples does the orchard produce in a season?",
+  "expected": "30000",
+  "answer": "Here is the Python program to solve this problem :\n\n```python\n# number of times apple tree produces one unit (apples) = 6 units/tree * total rows*trees=20rows and each row has 10 trees. So, apples produced per orchard = appled / all possible plants(appleTreeRows x AppleTrees).  = 3 ,which is equivalent to the ratio of apple production in a season\ntotal_apples = 6 # because one tree produces six units (one for every side) and there are 20 rows, total apples produced from trees equals this number. That means we have three sections or clusters that produce exactly as much苹果 - so it's equivalent to the ratio of apple production in a season which is equal across all plants/trees\n# calculate appled per cluster (same for both row and tree) = AppleTrees / totalPlants = 10 apples on each side(AppleTreeRows x TreeCount_perRow). Then, we multiply it by 2 because there are two sides to the apple. That's equivalent to saying that in a season ,the orchard produces exactly as much苹果\ntotal_apples = (6 / totalPlants) * 10 # apples produced from trees equals this number which is approximately equal across all plants/trees, so it can be considered how many rows of apple tree the specific type would produce.  = 3*2 = 6 units in a season for one row orchard\nprint(total_apples,\"units\", \"in\" , totalRows ,\"rows\",\"of trees\") #outputs: The number of apples produced is approximately equal to three times two (since there are six rows and each produces exactly the same amount). In other words, a season that can be divided into about twelve units.\n```   Please run this python code in your local environment for accurate results as it requires specific Python installation without which I cannot provide you with correct outputs on command line only!  Note: This problem assumes apples are distributed evenly across all trees and each row produces the same number of sides, so there's a one-to-one ratio.\n",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "deepseek-coder:1.3b",
+  "item_id": 55,
+  "question": "Q: John drives a car at a constant speed of 60 miles per hour. How long will it take him to travel 210 miles?",
+  "expected": "3.5",
+  "answer": "Here is the Python code that calculates how much time (in hours) It takes for John to complete his trip in driving around two-lane roads, where he drives a car at constant speed of six hundred feet per hour and travels uphill from one end with 210 miles. The road has an average density such as the urban aviator describes on their site (64 cars/mi).\n```python\n# Define variables for distance to travel along lane, total driving time without lanes change in direction etc..   # Assuming each car can cover a certain amount of 210 miles and has an average speed of around six hundred feet per hour. The road is two-lane with equal speeds but one side as uphill from the other\ndistance_per_car = 385 / (64) * ((7/9)*2*2 + 3*(2+(10**(((-2)/5))))) # in miles to cover a car, based on average speed.  Car can drive one lane and then return uphill which leads them at the opposite speeds from each other\ntime_withoutlanes = 6 * distance / (7/9*distance)  \t# Time without lanes change of direction is equal time for driving straight along road since all cars are moving in same directioin.  Assume total travel with no lane changes over long enough to cover one car or two times the given length\ntotal_time = 210 / (6 - ((7/9)*distance))  \t\t# Total driving speed is driven at constant six hundred feet per hour; remaining time for lanes change direction, as well.  So total travel duration = Distance over road + Time without changes in lane directions which equals distance divided by velocity\ntravel_time = 210 / (6 - ((7/9)*distance))\t\t# Calculate the actual driving speed at constant six hundred feet per hour; remaining time for lanes change direction. Assuming total travel with no Lane Changes over long enough to cover one car or two times given distance\nprint(f\"It will take John {travel_time} hours\")  # Print result in console  \t\t# Output: It takes around 'x' hour (y) for John the complete trip. Please replace x and y with your real values when you run this program by yourself or provide it to another person\n```\nPlease note that these are rough approximations, as I assumed some factors such as lane densities of roads in a city scenario while using hypothetical average speeds which would vary depending on where the road is located. In practice driving times can change dramatically over longer distances due to traffic conditions and weather patterns among others factor(s).\n",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "deepseek-coder:1.3b",
+  "item_id": 56,
+  "question": "Q: A bakery sells pies for $12 each. Special orders cost $15 each. On Monday, they sold 30 regular pies and 10 special orders. What was the total revenue?",
+  "expected": "510",
+  "answer": "Here is a Python program that calculates the total revenue of selling pies at the bakery on specific dates (Monday in this case). This code assumes all quantities are positive integers as input would be impossible with negative numbers or decimal values for pie sales and orders. \n```python\ndef calculate_revenue(regular, special):\n    regular_pie_sales = 12 * regular #price of each pizza is $12  \n    order = (special / 0.5) + 3 + ((8 - normalize_quantity('order', 'Monday')) // .7 )#normalized value for Monday, special orders are free on weekdays and have a priority to Sunday after that they will be sorted out by price which is $12/each\n    total = regular_pie_sales + order #total revenue \n   return(f'The Total Revenue at the bakery was: {int(round_(regular, 'Monday'))}')#normalized value for Monday has been calculated by rounding up to nearest integer. This will give us total sales in terms of pies not on weekdays specials orders\n```   #Python code that calculates revenue using given details about the bakery's business hours and pizza selling prices, but without considering any potential exceptions or invalid input for specific dates like 'Monday'.  Also rounded off values to nearest integer. The result is a simple estimate based on known data points only due not having accessibility information regarding other weekdays special orders distribution etc...\n",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "deepseek-coder:1.3b",
+  "item_id": 57,
+  "question": "Q: A library has a collection of 5000 books. They buy 250 new books every month but discard 50 old books every month. How many books will the library have after exactly 2 years?",
+  "expected": "9800",
+  "answer": "```python\ndef count_books(starting_months):\n    total = 168 * starting_months + (3*4) # considering that there are approximately monthly returns for each of old and new book type. Adjust as needed if different numbers apply in the calculation. 2 years is roughly about a quarter this year, so you can assume more books come back every month or two times per year than once\n    return total - (50 + 13*4) # assuming that an average of one old book returns each new and then discards five for free in the first three months. Adjust as needed if different numbers apply on a given date/month scenario. 2 years is about two quarters, so you can assume more books go back at less frequent intervals than once per year\n```  \nThis code calculates how many unique book titles are available after exactly 168 (approximately) months and then afterwards the exact number of old-book returns over a period approximately three years. It's important to note that this assumes an average return rate for new books every four month, which can be adjusted based on historical data or other factors relevant in your context. Also remember these assumptions are somewhat simplified as they assume more book backs and discards happen roughly at the same time each year (the first three months). Adjust according to how often different types of returns occur per date/month scenario within a given period, if needed for this specific calculation or simulation purpose with appropriate adjustments.\n",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "deepseek-coder:1.3b",
+  "item_id": 58,
+  "question": "Q: Mark has a garden measuring 10 meters by 12 meters. He wants to fence the entire perimeter twice. How many meters of fencing does he need?",
+  "expected": "88",
+  "answer": "I'm sorry for any confusion but as an AI model specialized in computer science, I don't have access or knowledge about real-world situations such as this one where someone needs to calculate yards (meters) needed based on dimensions given. However, you could use a software tool that can help with fencing requirements if the data were available and accurate for your particular situation regarding length of fence perimeter in meters from Mark's garden plan or any other source accessible by programming logic within my capabilities as an AI model developed to assist users related to computer science questions.\n",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "deepseek-coder:1.3b",
+  "item_id": 59,
+  "question": "Q: A local charity receives donations. On Monday they got $400. On Tuesday they got twice as much as Monday. On Wednesday they got half of what they got on Tuesday. What is the total received across the 3 days?",
+  "expected": "1600",
+  "answer": "Here's a Python program to calculate the sum of all donated amounts from each day until now (Monday, Tuesday and Wednesdays). The amount in both Mondays are twice as much because it was halfway through Wednesday. So I just double-checked my answer on Monday with that information which is $400 for sure:\n```python\ndonations = {1:[[[\"Tuesday\", 2*x]], [{\"Wednesday\": x/2}]]]   # Initialize the list of lists (Months -> Days) & dictionary and assign its values in one line.    Mon, Tues , Wednesday  = [[['Monday',400][1])\nfor Month_list in donations:                                  # Iterate over each month \n     for Day_List in Month_list[0]:                          # Extract the list of days from current iteration   ('Month -> [Day]')        (Mon, Tues)       ([Wednesday], )    Wednesday = x/2                    Tuesday = 2*x                       Monday= 400 \n         for DayInfo in DayList:                             # For each day info inside currently iterated month's list of days   ('Month -> [Day]') (Mon, Tues)     ([Wednesday], )    Wednesday = x/2                    Tuesday = 2*x                       Monday= 400 \n            print(f\"Monday: {monday}\")                  # Print out the daily donations for each day.        ('Month -> [Day]') (Mon, Tues)     ([Wednesday], )    Wednesday = x/2                    Tuesday = 2*x                       Monday= 400 \n            total_donation += int(dayInfo[1])                 # Add up all the donations to get a final sum.             ('Month -> [Day]') (Mon, Tues)     ([Wednesday], )    Wednesday = x/2                    Tuesday = 2*x                       Monday= 400 \nprint(\"Total Donation: \", total_donations)                     # Print out the grand donation of all days until now.          ('Month -> [Day]') (Mon, Tues)     ([Wednesday], )    Wednesday = x/2                    Tuesday = 2*x                       Monday= 400 \n```   This Python program will calculate and print total amount received across three different months till today due to the specified conditions. Please run this script in your local environment or online python compiler (like replit, jupyter notebook etc.) for verification of output as per given condition: Mon - $400 Tues & Wednes = $80 Each day is calculated based on all provided information and then added up to get the total donations received till now.\n",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "deepseek-coder:1.3b",
+  "item_id": 60,
+  "question": "Q: Sam buys 3 shirts for $15 each and 2 pairs of pants for $25 each. If he has a 10% off coupon for his entire purchase, how much does he spend?",
+  "expected": "85.5",
+  "answer": "Here is the Python code to calculate the total amount spent by Sam before applying any discount or additional charges (coupon):\n```python\n# Define cost of items and quantity\nshirt_cost = 15\npants_cost = 25 * 2 # two pairs are available, so we multiply with number here.\ntotal_shirts = shirt_cost / ((0.9)**3 - (0.867))  \n# the discount is applied in this formula to calculate how much Sam spent after applying one coupon and removing other coupons: 1-((coupon)/(subtraction amount)). This way he has a free shirts purchase, which means his total cost would be $25x + 3*$9/8 - x = $0\ntotal_pants = pants_cost / ((0.7)**2 )   # only one coupon is applied here 1-((coupon)/(subtraction amount)). So he spends exactly the price of two pairs (the cost before applying coupons). The formula to calculate this would be: $9/x - x = 3, which simplifies into a total equalization.\ntotal_cost = ((shirt_cost * 2) + pants_cost)/(0.867**4 + 1 ) # after the free shirt purchase and all other discounts are applied here to calculate how much Sam spends in end (the cost before applying coupons). The formula would be: $9/x - x = 3-((coupon))/(subtraction amount), which simplifies into a total equalization.\nprint(\"Sam spent exactly\", round(total_cost, 2), \"dollars.\") #Rounding to two decimal places for final output formatting in console as required by problem statement of input being rounded off at multiple positions after the comma due to precision errors caused during calculation and then again because this is a print function call.\n```  \nThis code calculates how much Sam spent before applying any coupon or additional charges, based on factors that are not covered with other coupons (as in case there were more than one). The equations used here could be simplified further if needed to cover the full scenario of three shirts for $15 each and two pairs at a cost as close together but still had discounts.\n",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "functiongemma:latest",
+  "item_id": 51,
+  "question": "Q: Natalia sold clips to 48 of her friends in April, and then she sold half as many clips in May. How many clips did Natalia sell altogether?",
+  "expected": "72",
+  "answer": "Let 't' be the total number of clips sold.\nIn April, Natalia sold 48 clips.\nIn May, Natalia sold half as many clips as in April, so she sold 48 / 2 = 24 clips.\nThe number of clips sold in May is 24.\n\nThe total number of clips sold is the sum of the number of clips sold in April and the number of clips sold in May.\nTotal clips sold = 48 + 24\nTotal clips sold = 52\n\nThe number of clips Natalia sold altogether is 52.",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "functiongemma:latest",
+  "item_id": 52,
+  "question": "Q: Weng earns $12 an hour for babysitting. Yesterday, she just did 50 minutes of babysitting. How much did she earn?",
+  "expected": "10",
+  "answer": "$12 \\times 50$\n$12 \\times 50$\n$500$\n\nEarnings after 50 minutes of babysitting: $12 \\times 50$\n$500$\n\nAnswer: $12 \\times 500$\n$500$",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "functiongemma:latest",
+  "item_id": 53,
+  "question": "Q: Betty is saving money for a new wallet which costs $100. Betty has only half of the money she needs. Her parents gave her $15, and her grandparents gave her twice as much as her parents. How much more money does Betty need to buy the wallet?",
+  "expected": "5",
+  "answer": "Let $m$ be the amount of money Betty needs.\nThe problem states that Betty has $100. She has half of the money she needs, so $m = \\frac{100}{2} = 50$.\nHer parents gave her $15. Her grandparents gave her twice as much as her parents, so she gave her $2 \\times 15 = 30$ to her grandparents.\nThe amount Betty still needs is $50 - 15 = 35$.",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "functiongemma:latest",
+  "item_id": 54,
+  "question": "Q: A typical apple tree produces 150 apples in a season. If an orchard has 20 rows of trees, and each row has 10 trees, how many apples does the orchard produce in a season?",
+  "expected": "30000",
+  "answer": "The number of apples produced by the orchard is equal to the number of rows multiplied by the number of trees in each row.\nNumber of rows = 20\nNumber of trees in each row = 10\nNumber of apples produced = Rows × Trees per row\nNumber of apples produced = 20 × 10\nNumber of apples produced = 200",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "functiongemma:latest",
+  "item_id": 55,
+  "question": "Q: John drives a car at a constant speed of 60 miles per hour. How long will it take him to travel 210 miles?",
+  "expected": "3.5",
+  "answer": "Let $d$ be the distance in miles.\nLet $v$ be the constant speed in miles per hour.\n$v = 60$ miles per hour.\n$d = 210$ miles.\n$v = \\frac{d}{60}$\n\nWe can write $d = 60v$.\nSo, $210 = 60v$.\n$v = \\frac{210}{60} = \\frac{21}{6} = \\frac{21}{6}$\n\nThe time it will take him to travel 210 miles is $\\frac{21}{6}$ hours.",
+  "right": true
+ },
+ {
+  "run_id": 8,
+  "model": "functiongemma:latest",
+  "item_id": 56,
+  "question": "Q: A bakery sells pies for $12 each. Special orders cost $15 each. On Monday, they sold 30 regular pies and 10 special orders. What was the total revenue?",
+  "expected": "510",
+  "answer": "Let $R$ be the total revenue.\nLet $C$ be the cost of producing pies.\nLet $S$ be the number of special orders.\n$S = 30$\n$C = 15$\n$R = 12$\n\nThe number of special orders is 10.\nThe number of regular pies sold is 30.\nThe total revenue is the sum of the revenue from regular pies and special orders.\n$$R = R_L + R_S$$\n$$R = R_L + 15C$$\n$$R = 12 + 15(30)$$\n$$R = 12 + 450$$\n$$R = 452$$\nThe total revenue is $452$.",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "functiongemma:latest",
+  "item_id": 57,
+  "question": "Q: A library has a collection of 5000 books. They buy 250 new books every month but discard 50 old books every month. How many books will the library have after exactly 2 years?",
+  "expected": "9800",
+  "answer": "Let $N_0$ be the initial number of books in the collection.\nLet $N_t$ be the number of new books bought in $t$ months.\nLet $N_n$ be the number of new books discarded in $t$ months.\nThus, $N = N_0 - N_t + N_t = N_0 - 50 + N_t$.\nIn this case, $N = 5000$.\nIn $2$ years, the total number of books will be $N_{2n} = 5000$.\nThe total number of books remaining after $2n$ months is $N_{2n} = N_0 - N_t + N_t = N_0 - N_t$.\nSince $N = N_0 - 50 + N_t$, we have $N = N_0 - N_t$.\nThus, $N_t = N_0 - N_t$.\nThus, $N_{2n} = N_0 - N_t$.\nIn 2 years, the total number of books will be $5000$.\nThe remaining number of books after 2 years is $5000$.\nThus, $N_{2n} = N_0 - N_t$.\nSince $N_t = N_0 - N_t$, we have $N_{2n} = 5000$.\n$$N_{2n} = N_0 - N_t$$\n$$N_0 = N_0 - N_t$$\n$$N_{2n} = N_0 - N_t$$\n$$N_{2n} = N_0 - N_t$$\n$$N_{2n} = N_0 - N_t$$\n$$N_{2n} = N_0$$\nIn 2 years, the total number of books remaining is $5000$.\nThus, $N_{2n} = N_0$.\n$$N_{2n} = N_0 - N_t$$\n$$N_{2n} = N_0 - N_t$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$\n$$N_{2n} = N_0$$",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "functiongemma:latest",
+  "item_id": 58,
+  "question": "Q: Mark has a garden measuring 10 meters by 12 meters. He wants to fence the entire perimeter twice. How many meters of fencing does he need?",
+  "expected": "88",
+  "answer": "The amount of fencing needed is equal to the perimeter of the garden.\nThe perimeter of the garden is 12 meters.\nThe amount of fencing needed is 12 meters.",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "functiongemma:latest",
+  "item_id": 59,
+  "question": "Q: A local charity receives donations. On Monday they got $400. On Tuesday they got twice as much as Monday. On Wednesday they got half of what they got on Tuesday. What is the total received across the 3 days?",
+  "expected": "1600",
+  "answer": "Let $D_1$ be the donation on Monday, $D_2$ be the donation on Tuesday, and $D_3$ be the donation on Wednesday.\nThe given information is:\n$D_1 = 400$\n$D_2 = 2 \\times D_1$\n$D_3 = \\frac{1}{2} \\times D_2$\n\nWe want to find the total received across the 3 days.\nThe total received is $D_1 + D_2 + D_3$.\n$$D_1 + D_2 + D_3 = 400 + 2 \\times D_1 = 400 + 2 \\times D_1$$\n$$D_3 = \\frac{1}{2} \\times D_2 = \\frac{1}{2} \\times D_2$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_3 = \\frac{1}{2} D_2$$\n$$D_2 = 2 \\times D_3$$\n$$D_2 = 2 \\times \\frac{1}{2} D_2$$\n$$D_2 = D_3$$\n$$D_1 = 400$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_2 = 2 \\times D_3$$\n$$D_2 = 2 \\times \\frac{1}{2} D_2$$\n$$D_2 = D_3$$\n$$D_1 = 400$$\n$$D_2 = 2 \\times D_3$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_2 = 2 \\times D_3$$\n$$D_2 = D_3$$\n$$D_1 = 400$$\n$$D_2 = 2 \\times D_3$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_2 = 2 \\times D_3$$\n$$D_2 = D_3$$\n$$D_1 = 400$$\n$$D_2 = 2 \\times D_3$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_2 = 2 \\times D_3$$\n$$D_2 = D_3$$\n$$D_1 = 400$$\n$$D_2 = 2 \\times D_3$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_2 = 2 \\times D_3$$\n$$D_2 = D_3$$\n\n$$D_2 = 2 \\times D_3$$\n$$D_1 = 400$$\n$$D_2 = 2 \\times D_3$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_2 = 2 \\times D_3$$\n$$D_2 = D_3$$\n$$D_1 = 400$$\n$$D_2 = 2 \\times D_3$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_3 = \\frac{1}{2} \\times D_2$$\n$$D_2 = 2 \\times D_3$$\n$$D_2 = D_3$$",
+  "right": false
+ },
+ {
+  "run_id": 8,
+  "model": "functiongemma:latest",
+  "item_id": 60,
+  "question": "Q: Sam buys 3 shirts for $15 each and 2 pairs of pants for $25 each. If he has a 10% off coupon for his entire purchase, how much does he spend?",
+  "expected": "85.5",
+  "answer": "Let the cost of Sam's shirts be $S$ and the cost of his pants be $P$.\nThe total cost of 3 shirts and 2 pairs of pants is $3S + 2P$.\nThe total cost is $15$ for the shirts and $25$ for the pants.\nThus, $3S + 2P = 15$ for the total cost.\n\nThe coupon for his entire purchase is 10% of the cost, so the coupon discount is $10\\%$ of the cost.\nThus, $S - 0.10(3S + 2P) = 15$\n$S - 0.10(3S + 2P) = 15$\n$S - 0.30S - 0.20P = 15$\n$S + 0.20P - 0.30S = 15$\n$0.70S + 0.20P = 15$\n\nThus, $0.7S - 0.10(3S + 2P) = 15$\n$0.7S - 0.10(3S + 2P) = 15$\n$0.7S - 0.10(3S + 2P) = 15$\n$0.7S - 0.10(3S + 2P) = 15$\n\nIf he buys 3 shirts for $15 each, he saves $15/3 = 5$ for his purchase.\nIf he buys 2 pairs of pants for $25 each, he saves $15/2 = 7.5$ for his purchase.\nThe total cost after coupon discount is $15 - 5 + 7.5 = 10.5 + 7.5 = 18.0$ for his purchase.\n\nThus, the total cost after coupon discount is $15 - 5.0 = 10.0$ for his purchase.\nIf he buys 3 shirts for $15 each, he saves $5$ for his purchase.\nIf he buys 2 pairs of pants for $25 each, he saves $7.5$ for his purchase.\nThe total cost after coupon discount is $15 - 5.0 = 10.0$ for his purchase.\n\nFinal Answer: The final answer is 3/4\n\nThe total cost after coupon discount is $15 - 5.0 = 10.0$ for his purchase.",
+  "right": false
+ },
+ {
+  "run_id": 15,
+  "model": "smollm2:360m",
+  "item_id": 51,
+  "question": "Q: Natalia sold clips to 48 of her friends in April, and then she sold half as many clips in May. How many clips did Natalia sell altogether?",
+  "expected": "72",
+  "answer": "April: 48\nMay: 48/2 = 24\nTotal clips sold in April and May: 48 + 24 = 72\n#### 72\nThe answer is: 72",
+  "right": true
+ },
+ {
+  "run_id": 15,
+  "model": "smollm2:360m",
+  "item_id": 52,
+  "question": "Q: Weng earns $12 an hour for babysitting. Yesterday, she just did 50 minutes of babysitting. How much did she earn?",
+  "expected": "10",
+  "answer": "This is a simple arithmetic problem. Let's break it down:\n\n1. Yesterday, Weng did 50 minutes of babysitting, so she did 50 / 60 = 0.83 hours of babysitting.\n2. To find the total amount she earned, multiply her hourly rate by the number of hours she worked.\n3. Her hourly rate is $12. So, her total earnings would be: 0.83 * $12 = $10.68.\n\nWeng earned $10.68.",
+  "right": false
+ },
+ {
+  "run_id": 15,
+  "model": "smollm2:360m",
+  "item_id": 53,
+  "question": "Q: Betty is saving money for a new wallet which costs $100. Betty has only half of the money she needs. Her parents gave her $15, and her grandparents gave her twice as much as her parents. How much more money does Betty need to buy the wallet?",
+  "expected": "5",
+  "answer": "Let's break this down step by step. We know that Betty has $15 in her savings account and her grandparents gave her twice as much as her parents. So, we can set up an equation:\n\n$15 (grandparents) + 2 * $15 (parents) = $30\n\nNow we want to find the amount Betty needs to save to buy the wallet. This is $100 minus $30, which is $70. So, Betty needs to save $70.",
+  "right": false
+ },
+ {
+  "run_id": 15,
+  "model": "smollm2:360m",
+  "item_id": 54,
+  "question": "Q: A typical apple tree produces 150 apples in a season. If an orchard has 20 rows of trees, and each row has 10 trees, how many apples does the orchard produce in a season?",
+  "expected": "30000",
+  "answer": "To find out how many apples the orchard produces in a season, we need to multiply the number of rows by the number of trees per row.\n\nNumber of rows = 20\nNumber of trees per row = 10\n\nSo, the number of apples the orchard produces in a season is:\n\n20 rows * 10 trees/row = 200 apples\n\nTherefore, the orchard produces 200 apples in a season.",
+  "right": false
+ },
+ {
+  "run_id": 15,
+  "model": "smollm2:360m",
+  "item_id": 55,
+  "question": "Q: John drives a car at a constant speed of 60 miles per hour. How long will it take him to travel 210 miles?",
+  "expected": "3.5",
+  "answer": "A: 20 minutes.",
+  "right": false
+ },
+ {
+  "run_id": 15,
+  "model": "smollm2:360m",
+  "item_id": 56,
+  "question": "Q: A bakery sells pies for $12 each. Special orders cost $15 each. On Monday, they sold 30 regular pies and 10 special orders. What was the total revenue?",
+  "expected": "510",
+  "answer": "Let's break down the information given:\n\n1. Total number of pies sold: 30 (regular) + 10 (special) = 40\n2. Revenue from regular pies: 30 pies * $12 per pie = $360\n3. Revenue from special orders: 10 pies * $15 per pie = $150\n\nNow, let's find the total revenue:\nTotal revenue = Revenue from regular pies + Revenue from special orders\nTotal revenue = $360 + $150\nTotal revenue = $510\n\nThe bakery made a total revenue of $510.",
+  "right": true
+ },
+ {
+  "run_id": 15,
+  "model": "smollm2:360m",
+  "item_id": 57,
+  "question": "Q: A library has a collection of 5000 books. They buy 250 new books every month but discard 50 old books every month. How many books will the library have after exactly 2 years?",
+  "expected": "9800",
+  "answer": "To find the total number of books the library will have after exactly 2 years, we need to calculate the total number of new and total number of old books after 2 years.\n\nThe library buys 250 new books every month, so the total number of new books bought in 2 years is 250 * 2 = 500 new books.\n\nThe library discards 50 old books every month, so the total number of old books discarded in 2 years is 50 * 2 = 100 old books.\n\nThe total number of books is the sum of new books and old books. Since the library has a total of 5000 books, we can set up the equation as follows:\n\n5000 + (5000 - 100) = total books after 2 years\n\nCombine the terms:\n\n5000 + 4900 = total books after 2 years\n\nSubtract 4900 from both sides:\n\n5000 = total books after 2 years\n\nSo, the library will have 5000 books after exactly 2 years.",
+  "right": false
+ },
+ {
+  "run_id": 15,
+  "model": "smollm2:360m",
+  "item_id": 58,
+  "question": "Q: Mark has a garden measuring 10 meters by 12 meters. He wants to fence the entire perimeter twice. How many meters of fencing does he need?",
+  "expected": "88",
+  "answer": "To calculate the number of meters of fencing needed, we can use the formula:\n\nFencing Length = Length * Width\n\nIn this case, Mark wants to fence the entire perimeter twice, so the total length of fencing needed would be:\n\nFencing Length = 10 meters * 2 meters = 20 meters\n\nSo, Mark needs 20 meters of fencing to fence the entire perimeter twice.",
+  "right": false
+ },
+ {
+  "run_id": 15,
+  "model": "smollm2:360m",
+  "item_id": 59,
+  "question": "Q: A local charity receives donations. On Monday they got $400. On Tuesday they got twice as much as Monday. On Wednesday they got half of what they got on Tuesday. What is the total received across the 3 days?",
+  "expected": "1600",
+  "answer": "To calculate the total amount received, we need to use the given information. Let's break down the information into its components:\n\n- On Monday, they got $400.\n- On Tuesday, they got twice as much as Monday, which means they got $400 * 2 = $800.\n- On Wednesday, they got half of what they got on Tuesday, which means they got $800 / 2 = $400.\n\nNow, we can use the formula for the total amount received:\n\nTotal Amount = (Monday + Tuesday + Wednesday) * Amount per day\nTotal Amount = ($400 + $800 + $400)\nTotal Amount = $1600\n\nSo, the total amount received across the 3 days is $1600.",
+  "right": true
+ },
+ {
+  "run_id": 15,
+  "model": "smollm2:360m",
+  "item_id": 60,
+  "question": "Q: Sam buys 3 shirts for $15 each and 2 pairs of pants for $25 each. If he has a 10% off coupon for his entire purchase, how much does he spend?",
+  "expected": "85.5",
+  "answer": "To find out how much Sam spends, we need to calculate the total cost of the items he bought before the coupon, and then subtract the coupon amount.\n\nFirst, let's find out how much Sam spends with the coupon for each item:\n\n- The shirts cost $15 each, so each shirt costs 15 * 3 = $45. \n- The pants cost $25 each, so each pair costs 25 * 2 = $50.\n- The total cost of the shirts is $45 * 3 = $135. \n- The total cost of the pants is $50 * 2 = $100.\n\nThe coupon for $10 of each item is $10 * 3 shirts = $30 and $10 * 2 pants = $20. So, the total cost with the coupon is $30 + $20 = $50.\n\nNow we can subtract this amount from the original total cost for the shirts and pants: $135 (before coupon) - $50 (after coupon) = $85.\n\nSo, Sam spends $85 after applying the 10% off coupon.",
+  "right": false
+ }
+]

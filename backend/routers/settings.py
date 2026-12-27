@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from typing import List
 
 from backend.database import get_db
-from backend.models import Setting, EvalRun, EvalResult, ArenaBattle, EloRating, ResponseCache, Model
+from backend.models import Setting, EvalRun, EvalResult, ArenaBattle, EloRating, ResponseCache, Model, Answer, CheckRow
 from backend.schemas import (
     SettingConnectionTestIn,
     SettingConnectionTestOut,
@@ -498,29 +498,26 @@ async def get_eval_models(db: Session = Depends(get_db)):
     return result
 
 
+def _delete_history(db: Session) -> None:
+    for table in (CheckRow, Answer, EvalResult, EvalRun, ArenaBattle, EloRating, ResponseCache):
+        db.query(table).delete()
+    db.query(Model).filter(Model.family == "cloud").delete()
+
+
 @router.post("/wipe-data")
 def wipe_data(db: Session = Depends(get_db)):
-    """Permanently delete all evaluation results, runs, battles, elo ratings, and cached responses."""
-    db.query(EvalResult).delete()
-    db.query(EvalRun).delete()
-    db.query(ArenaBattle).delete()
-    db.query(EloRating).delete()
-    db.query(ResponseCache).delete()
-    db.query(Model).filter(Model.family == "cloud").delete()
+    """Permanently delete all answers, checks, results, runs, battles, elo ratings, and cached responses."""
+    _delete_history(db)
     try:
         db.execute(
             text(
                 "DELETE FROM sqlite_sequence "
-                "WHERE name IN ('eval_results', 'eval_runs', 'arena_battles', 'models')"
+                "WHERE name IN ('checks', 'answers', 'eval_results', 'eval_runs', 'arena_battles', 'models')"
             )
         )
     except Exception:
+        # Newer databases have no sqlite_sequence table.
         db.rollback()
-        db.query(EvalResult).delete()
-        db.query(EvalRun).delete()
-        db.query(ArenaBattle).delete()
-        db.query(EloRating).delete()
-        db.query(ResponseCache).delete()
-        db.query(Model).filter(Model.family == "cloud").delete()
+        _delete_history(db)
     db.commit()
     return {"message": "All captured stats, runs, and evals have been permanently deleted."}

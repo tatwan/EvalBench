@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from sqlalchemy import (
-    Column, Integer, String, Float, Text, ForeignKey, JSON, Boolean, Index
+    Column, Integer, String, Float, Text, ForeignKey, JSON, Boolean, Index, UniqueConstraint
 )
 from sqlalchemy.sql import func
 from backend.database import Base, FlexibleDateTime
@@ -49,6 +49,47 @@ class EvalResult(Base):
     __table_args__ = (
         Index("ix_eval_results_run_model_metric", "run_id", "model_id", "metric_name"), # E15
     )
+
+
+class Answer(Base):
+    """What a model said, in full. Decisions about it live in checks."""
+    __tablename__ = "answers"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    run_id = Column(Integer, ForeignKey("eval_runs.id"), nullable=False)
+    model_id = Column(Integer, ForeignKey("models.id"), nullable=False)
+    item_id = Column(Integer, ForeignKey("golden_items.id"), nullable=False, index=True)
+    trial = Column(Integer, nullable=False, default=0)
+    text = Column(Text, nullable=True)
+    thinking = Column(Text, nullable=True)
+    status = Column(String(20), nullable=False)  # answered, failed, cut_off
+    prompt_tokens = Column(Integer, nullable=True)
+    output_tokens = Column(Integer, nullable=True)
+    tokens_per_second = Column(Float, nullable=True)
+    total_s = Column(Float, nullable=True)
+    settings = Column(JSON, nullable=True)
+    model_digest = Column(String, nullable=True)
+    created_at = Column(FlexibleDateTime, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (
+        UniqueConstraint("run_id", "model_id", "item_id", "trial", name="uq_answers_run_model_item_trial"),
+    )
+
+
+class CheckRow(Base):
+    """One decision or score about one answer. The one named "correct" says right or wrong."""
+    __tablename__ = "checks"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    answer_id = Column(Integer, ForeignKey("answers.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    result = Column(String(20), nullable=False)  # right, wrong, unclear, unchecked
+    score = Column(Float, nullable=True)
+    reason = Column(Text, nullable=True)
+    found = Column(Text, nullable=True)
+    decided_by = Column(String(20), nullable=False)  # rule, judge, you
+    rule_version = Column(Integer, nullable=True)
+    created_at = Column(FlexibleDateTime, default=lambda: datetime.now(timezone.utc))
 
 
 class GoldenDataset(Base):

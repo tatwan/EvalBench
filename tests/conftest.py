@@ -1,3 +1,14 @@
+import os
+import tempfile
+from pathlib import Path
+
+# The app opens its own database at startup and in background runs, not only
+# through get_db. Point it at a temporary one before anything imports backend,
+# so running the tests can never touch the real evalbench.db or key file.
+_TMP = Path(tempfile.mkdtemp(prefix="evalbench-tests-"))
+os.environ["DATABASE_URL"] = f"sqlite:///{_TMP / 'app.db'}"
+os.environ["EVALBENCH_SECRET_KEY_FILE"] = str(_TMP / "key")
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
