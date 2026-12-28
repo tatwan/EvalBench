@@ -13,7 +13,7 @@
 [![Frontier Compare](https://img.shields.io/badge/Compare-OpenAI%20%7C%20Gemini%20%7C%20Claude%20%7C%20Grok%20%7C%20OpenRouter-2563eb)](./README.md)
 [![License](https://img.shields.io/badge/License-MIT-black)](./README.md)
 
-**Status**: v2.0.0 - names a pick for each task, with every answer to back it up; checks answers by rule, never by a judge; works without the internet.
+**Status**: v2.0.1 - names a pick for each task, with every answer to back it up; checks answers by rule, never by a judge; works without the internet.
 
 ![A run from start to pick: six models answer in turn, each right answer lifts a dot, and EvalBench names one](images/evalbench-2-run.gif)
 
@@ -182,7 +182,7 @@ The two best local models are compared on the questions where they disagree, wit
 
 ## Public Status
 
-- Version: v2.0.0
+- Version: v2.0.1
 - Canonical changelog: [GitHub Releases](https://github.com/tatwan/EvalBench/releases)
 - Validation baseline: `npm run check`, `pytest -q` and `npx playwright test`
 

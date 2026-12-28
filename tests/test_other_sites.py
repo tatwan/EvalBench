@@ -41,3 +41,17 @@ def test_a_request_from_no_page_can(client):
 def test_a_name_that_only_points_at_this_computer_is_refused(client, host, status):
     """Otherwise a site could give its own name the address 127.0.0.1, and read everything."""
     assert client.get("/api/alive", headers={"Host": host}).status_code == status
+
+
+@pytest.mark.parametrize("headers", [{"Sec-Fetch-Site": "cross-site"}, {"Origin": "https://example.com"}])
+def test_another_site_cannot_start_a_blind_vote_by_reading_it(client, monkeypatch, headers):
+    """A picture or a link on that site is enough for a GET, and it sends no Origin. Two cloud models would be paid for."""
+    async def nobody_may_ask():
+        raise AssertionError("The request was let in.")
+    monkeypatch.setattr("backend.routers.arena.list_models", nobody_may_ask)
+    assert client.get("/api/arena/matchup", headers=headers).status_code == 403
+
+
+@pytest.mark.parametrize("site", ["same-origin", "same-site", "none"])
+def test_our_own_pages_can_read(client, site):
+    assert client.get("/api/alive", headers={"Sec-Fetch-Site": site}).status_code == 200

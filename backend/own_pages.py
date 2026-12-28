@@ -5,8 +5,6 @@ from urllib.parse import urlsplit
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 
-READS = {"GET", "HEAD", "OPTIONS"}
-
 
 def _name(address: str) -> str:
     try:
@@ -32,8 +30,9 @@ def _could_be_a_website(name: str) -> bool:
 
 
 class OnlyOurPages:
-    """A browser says which page a change comes from. One from elsewhere is refused before anything is done.
-    Programs send no Origin, and may do what they could before."""
+    """A browser says where a request comes from. One from elsewhere is refused before anything is done, reading too:
+    a blind vote starts with a GET, which a mere picture on another site can send, without an Origin.
+    Programs say neither, and may do what they could before."""
 
     def __init__(self, app):
         self.app = app
@@ -42,7 +41,7 @@ class OnlyOurPages:
         if scope["type"] == "http":
             headers = Headers(scope=scope)
             origin = headers.get("origin")
-            elsewhere = scope["method"] not in READS and origin is not None and not _is_this_computer(_name(origin))
+            elsewhere = headers.get("sec-fetch-site") == "cross-site" or (origin is not None and not _is_this_computer(_name(origin)))
             if elsewhere or _could_be_a_website(_name(f"//{headers.get('host', '')}")):
                 return await JSONResponse({"detail": "EvalBench can only be used from its own pages on this computer."}, 403)(scope, receive, send)
         await self.app(scope, receive, send)

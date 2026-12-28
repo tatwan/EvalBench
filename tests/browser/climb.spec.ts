@@ -164,8 +164,10 @@ test("stop, then try again, finishes the run @alone", async ({ page }) => {
   await page.goto(`/runs/${await start({ [FIRST]: "1111", [SECOND]: "1110" })}`);
   await ollama({ more: 5 });
   await isAt(page, 5, 8);
+  const heard = page.waitForResponse((r) => r.url().endsWith("/cancel")); // the page says so before the server knows
   await page.getByRole("button", { name: "Stop the run" }).click();
   await expect(page.locator(".slab .sub")).toContainText("Stopping after this answer.");
+  await heard;
   await ollama({ more: 1 });
   await expect(heading(page)).toHaveText("Pick llama3.2:3b. It clears your bar.");
   await expect(heading(page)).toBeFocused(); // the button that had the focus is gone
