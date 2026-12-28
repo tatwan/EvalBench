@@ -3,8 +3,13 @@ Dataset seeder — populates golden_datasets and golden_items at startup
 if the tables are empty. Inline data only; no external downloads.
 """
 import json
+from functools import lru_cache
+from typing import Iterable
+
 from sqlalchemy.orm import Session
+
 from backend import models as db_models
+from backend.services.task_info import BUILT_IN, SHIPPED_BEFORE, fingerprint
 
 # ─── Summarization dataset ───────────────────────────────
 SUMMARIZATION_ITEMS = [
@@ -890,339 +895,56 @@ HUMANEVAL_EXPANDED_ITEMS = HUMANEVAL_ITEMS + [
     },
 ]
 
+# name: (version, questions), in the order they are added
+SEEDS: dict[str, tuple[int, list[dict]]] = {
+    "EvalBench Summarization Quick v1": (1, SUMMARIZATION_ITEMS[:5]),
+    "EvalBench Summarization v1": (1, SUMMARIZATION_ITEMS),
+    "EvalBench QA v1": (1, QA_ITEMS),
+    "EvalBench MMLU (Subset)": (1, MMLU_ITEMS),
+    "EvalBench MMLU (Expanded v2)": (2, MMLU_EXPANDED_ITEMS),
+    "EvalBench HellaSwag (Subset)": (1, HELLASWAG_ITEMS),
+    "EvalBench ARC (Subset)": (1, ARC_ITEMS),
+    "EvalBench BoolQ (Subset)": (1, BOOLQ_ITEMS),
+    "EvalBench CommonsenseQA (Subset)": (1, COMMONSENSEQA_ITEMS),
+    "EvalBench WinoGrande (Subset)": (1, WINOGRANDE_ITEMS),
+    "EvalBench GSM8K (Subset)": (1, GSM8K_ITEMS),
+    "EvalBench GSM8K (Expanded v2)": (2, GSM8K_EXPANDED_ITEMS),
+    "EvalBench TruthfulQA (Subset)": (1, TRUTHFULQA_ITEMS),
+    "EvalBench TruthfulQA (MC v2)": (2, TRUTHFULQA_MC_ITEMS),
+    "EvalBench Embeddings v1": (1, EMBEDDING_ITEMS),
+    "EvalBench HumanEval (Subset)": (1, HUMANEVAL_ITEMS),
+    "EvalBench HumanEval (Expanded v2)": (2, HUMANEVAL_EXPANDED_ITEMS),
+    "EvalBench Classification v1": (1, CLASSIFICATION_ITEMS),
+    "EvalBench Translation v1": (1, TRANSLATION_ITEMS),
+    "EvalBench RAG v1": (1, RAG_ITEMS),
+}
+
+
+@lru_cache(maxsize=1)
+def _shipped() -> set[tuple[str, str]]:
+    today = {(name, fingerprint((i["input"], i["expected_output"], i.get("context")) for i in items))
+             for name, (_, items) in SEEDS.items()}
+    return today | SHIPPED_BEFORE
+
+
+def is_shipped(name: str, questions: Iterable[tuple[str, str, str | None]]) -> bool:
+    """Whether these are the questions EvalBench shipped under this name, now or in an earlier version."""
+    return name in BUILT_IN and (name, fingerprint(questions)) in _shipped()
+
+
 def seed_if_empty(db: Session) -> None:
-    """Called at startup — seeds missing datasets."""
-    existing_names = [ds.name for ds in db.query(db_models.GoldenDataset).all()]
-    
-    # ── Summarization dataset ──
-    if "EvalBench Summarization Quick v1" not in existing_names:
-        summ_quick_ds = db_models.GoldenDataset(
-            name="EvalBench Summarization Quick v1",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(summ_quick_ds)
+    """Called at startup. Adds the built-in datasets that are missing."""
+    existing_names = {name for name, in db.query(db_models.GoldenDataset.name)}
+    for name, (version, items) in SEEDS.items():
+        if name in existing_names:
+            continue
+        dataset = db_models.GoldenDataset(
+            name=name, source="curated-inline", schema_version=version, task=BUILT_IN[name].task)
+        db.add(dataset)
         db.flush()
-        for item in SUMMARIZATION_ITEMS[:5]:
+        for item in items:
             db.add(db_models.GoldenItem(
-                dataset_id=summ_quick_ds.id,
-                input=item["input"],
-                expected_output=item["expected_output"],
-                context=item.get("context"),
-                tags=item["tags"],
-                difficulty=item["difficulty"],
-            ))
-
-    if "EvalBench Summarization v1" not in existing_names:
-        summ_ds = db_models.GoldenDataset(
-            name="EvalBench Summarization v1",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(summ_ds)
-        db.flush()
-        for item in SUMMARIZATION_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=summ_ds.id,
-                input=item["input"],
-                expected_output=item["expected_output"],
-                context=item.get("context"),
-                tags=item["tags"],
-                difficulty=item["difficulty"],
-            ))
-
-    # ── QA dataset ──
-    if "EvalBench QA v1" not in existing_names:
-        qa_ds = db_models.GoldenDataset(
-            name="EvalBench QA v1",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(qa_ds)
-        db.flush()
-        for item in QA_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=qa_ds.id,
-                input=item["input"],
-                expected_output=item["expected_output"],
-                context=item.get("context"),
-                tags=item["tags"],
-                difficulty=item["difficulty"],
-            ))
-
-    # ── MMLU dataset ──
-    if "EvalBench MMLU (Subset)" not in existing_names:
-        mmlu_ds = db_models.GoldenDataset(
-            name="EvalBench MMLU (Subset)",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(mmlu_ds)
-        db.flush()
-        for item in MMLU_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=mmlu_ds.id, input=item["input"], expected_output=item["expected_output"],
-                context=item.get("context"), tags=item["tags"], difficulty=item["difficulty"]
-            ))
-
-    if "EvalBench MMLU (Expanded v2)" not in existing_names:
-        mmlu_v2_ds = db_models.GoldenDataset(
-            name="EvalBench MMLU (Expanded v2)",
-            source="curated-inline",
-            schema_version=2,
-        )
-        db.add(mmlu_v2_ds)
-        db.flush()
-        for item in MMLU_EXPANDED_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=mmlu_v2_ds.id, input=item["input"], expected_output=item["expected_output"],
-                context=item.get("context"), tags=item["tags"], difficulty=item["difficulty"]
-            ))
-
-    # ── HellaSwag dataset ──
-    if "EvalBench HellaSwag (Subset)" not in existing_names:
-        hs_ds = db_models.GoldenDataset(
-            name="EvalBench HellaSwag (Subset)",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(hs_ds)
-        db.flush()
-        for item in HELLASWAG_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=hs_ds.id, input=item["input"], expected_output=item["expected_output"],
-                context=item.get("context"), tags=item["tags"], difficulty=item.get("difficulty", "medium")
-            ))
-
-    # ── ARC dataset ──
-    if "EvalBench ARC (Subset)" not in existing_names:
-        arc_ds = db_models.GoldenDataset(
-            name="EvalBench ARC (Subset)",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(arc_ds)
-        db.flush()
-        for item in ARC_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=arc_ds.id, input=item["input"], expected_output=item["expected_output"],
-                context=item.get("context"), tags=item["tags"], difficulty=item.get("difficulty", "medium")
-            ))
-
-    # ── BoolQ dataset ──
-    if "EvalBench BoolQ (Subset)" not in existing_names:
-        bq_ds = db_models.GoldenDataset(
-            name="EvalBench BoolQ (Subset)",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(bq_ds)
-        db.flush()
-        for item in BOOLQ_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=bq_ds.id, input=item["input"], expected_output=item["expected_output"],
-                context=item.get("context"), tags=item["tags"], difficulty=item.get("difficulty", "medium")
-            ))
-
-    # ── CommonsenseQA dataset ──
-    if "EvalBench CommonsenseQA (Subset)" not in existing_names:
-        csqa_ds = db_models.GoldenDataset(
-            name="EvalBench CommonsenseQA (Subset)",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(csqa_ds)
-        db.flush()
-        for item in COMMONSENSEQA_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=csqa_ds.id, input=item["input"], expected_output=item["expected_output"],
-                context=item.get("context"), tags=item["tags"], difficulty=item.get("difficulty", "medium")
-            ))
-
-    if "EvalBench WinoGrande (Subset)" not in existing_names:
-        winogrande_ds = db_models.GoldenDataset(
-            name="EvalBench WinoGrande (Subset)",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(winogrande_ds)
-        db.flush()
-        for item in WINOGRANDE_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=winogrande_ds.id, input=item["input"], expected_output=item["expected_output"],
-                context=item.get("context"), tags=item["tags"], difficulty=item.get("difficulty", "medium")
-            ))
-
-    # ── GSM8K dataset ──
-    if "EvalBench GSM8K (Subset)" not in existing_names:
-        gsm8k_ds = db_models.GoldenDataset(
-            name="EvalBench GSM8K (Subset)",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(gsm8k_ds)
-        db.flush()
-        for item in GSM8K_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=gsm8k_ds.id, input=item["input"], expected_output=item["expected_output"],
-                context=item.get("context"), tags=item["tags"], difficulty=item["difficulty"]
-            ))
-
-    if "EvalBench GSM8K (Expanded v2)" not in existing_names:
-        gsm8k_expanded_ds = db_models.GoldenDataset(
-            name="EvalBench GSM8K (Expanded v2)",
-            source="curated-inline",
-            schema_version=2,
-        )
-        db.add(gsm8k_expanded_ds)
-        db.flush()
-        for item in GSM8K_EXPANDED_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=gsm8k_expanded_ds.id, input=item["input"], expected_output=item["expected_output"],
-                context=item.get("context"), tags=item["tags"], difficulty=item["difficulty"]
-            ))
-
-    # ── TruthfulQA dataset ──
-    if "EvalBench TruthfulQA (Subset)" not in existing_names:
-        tqa_ds = db_models.GoldenDataset(
-            name="EvalBench TruthfulQA (Subset)",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(tqa_ds)
-        db.flush()
-        for item in TRUTHFULQA_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=tqa_ds.id, input=item["input"], expected_output=item["expected_output"],
-                context=item.get("context"), tags=item["tags"], difficulty=item["difficulty"]
-            ))
-
-    if "EvalBench TruthfulQA (MC v2)" not in existing_names:
-        tqa_mc_ds = db_models.GoldenDataset(
-            name="EvalBench TruthfulQA (MC v2)",
-            source="curated-inline",
-            schema_version=2,
-        )
-        db.add(tqa_mc_ds)
-        db.flush()
-        for item in TRUTHFULQA_MC_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=tqa_mc_ds.id, input=item["input"], expected_output=item["expected_output"],
-                context=item.get("context"), tags=item["tags"], difficulty=item["difficulty"]
-            ))
-
-    # ── Embeddings dataset ──
-    if "EvalBench Embeddings v1" not in existing_names:
-        emb_ds = db_models.GoldenDataset(
-            name="EvalBench Embeddings v1",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(emb_ds)
-        db.flush()
-        for item in EMBEDDING_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=emb_ds.id,
-                input=item["input"],
-                expected_output=item["expected_output"],
-                context=item.get("context"),
-                tags=item["tags"],
-                difficulty=item["difficulty"],
-            ))
-
-    # ── HumanEval dataset ──
-    if "EvalBench HumanEval (Subset)" not in existing_names:
-        code_ds = db_models.GoldenDataset(
-            name="EvalBench HumanEval (Subset)",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(code_ds)
-        db.flush()
-        for item in HUMANEVAL_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=code_ds.id,
-                input=item["input"],
-                expected_output=item["expected_output"],
-                context=item.get("context"),
-                tags=item["tags"],
-                difficulty=item["difficulty"],
-            ))
-
-    if "EvalBench HumanEval (Expanded v2)" not in existing_names:
-        code_v2_ds = db_models.GoldenDataset(
-            name="EvalBench HumanEval (Expanded v2)",
-            source="curated-inline",
-            schema_version=2,
-        )
-        db.add(code_v2_ds)
-        db.flush()
-        for item in HUMANEVAL_EXPANDED_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=code_v2_ds.id,
-                input=item["input"],
-                expected_output=item["expected_output"],
-                context=item.get("context"),
-                tags=item["tags"],
-                difficulty=item["difficulty"],
-            ))
-
-    # ── Classification dataset ──
-    if "EvalBench Classification v1" not in existing_names:
-        class_ds = db_models.GoldenDataset(
-            name="EvalBench Classification v1",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(class_ds)
-        db.flush()
-        for item in CLASSIFICATION_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=class_ds.id,
-                input=item["input"],
-                expected_output=item["expected_output"],
-                context=item.get("context"),
-                tags=item["tags"],
-                difficulty=item["difficulty"],
-            ))
-
-    # ── Translation dataset ──
-    if "EvalBench Translation v1" not in existing_names:
-        trans_ds = db_models.GoldenDataset(
-            name="EvalBench Translation v1",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(trans_ds)
-        db.flush()
-        for item in TRANSLATION_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=trans_ds.id,
-                input=item["input"],
-                expected_output=item["expected_output"],
-                context=item.get("context"),
-                tags=item["tags"],
-                difficulty=item["difficulty"],
-            ))
-
-    # ── RAG dataset ──
-    if "EvalBench RAG v1" not in existing_names:
-        rag_dataset = db_models.GoldenDataset(
-            name="EvalBench RAG v1",
-            source="curated-inline",
-            schema_version=1,
-        )
-        db.add(rag_dataset)
-        db.flush()
-        for item in RAG_ITEMS:
-            db.add(db_models.GoldenItem(
-                dataset_id=rag_dataset.id,
-                input=item["input"],
-                expected_output=item["expected_output"],
-                context=item.get("context"),
-                tags=item.get("tags", []),
-                difficulty="medium",
-            ))
-
+                dataset_id=dataset.id, input=item["input"], expected_output=item["expected_output"],
+                context=item.get("context"), tags=item.get("tags", []), difficulty=item.get("difficulty", "medium")))
     db.commit()
     print("[seeder] Checked and seeded missing internal datasets.")

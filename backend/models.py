@@ -100,6 +100,7 @@ class GoldenDataset(Base):
     source = Column(String, nullable=True)
     created_at = Column(FlexibleDateTime, default=lambda: datetime.now(timezone.utc))
     schema_version = Column(Integer, default=1)
+    task = Column(String, nullable=True)  # None: made before datasets had one, and nobody has said
 
 
 class GoldenItem(Base):

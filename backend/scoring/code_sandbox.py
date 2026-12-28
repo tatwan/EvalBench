@@ -6,6 +6,8 @@ machine. With neither, nothing runs and the reason is "no_sandbox".
 
 Apple marks sandbox-exec as deprecated, so everything about it stays in this file.
 """
+import ast
+import ctypes
 import json
 import os
 import re
@@ -16,6 +18,7 @@ import tempfile
 import textwrap
 import threading
 import time
+import warnings
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -177,18 +180,62 @@ def available() -> str | None:
 
 # ── The code itself ───────────────────────────────────────
 
-_FENCE = re.compile(r"^[ \t]*```[ \t]*([\w+#.\-]*)[^\n]*\n(.*?)(?:^[ \t]*```[^\n]*$|\Z)", re.M | re.S)
+_FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})[ \t]*([\w+#.\-]*)[^\n]*\n(.*?)(?:^[ \t]*\1[^\n]*$|\Z)", re.M | re.S)
 _TAGS = re.compile(r"\[PYTHON\]\s*\n(.*?)(?:\[/PYTHON\]|\Z)", re.S)
+
+
+def _parse(code: str) -> ast.Module | SyntaxError | None:
+    """The code as a tree, or what is wrong with it. Parsing runs nothing."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return ast.parse(code)
+    except SyntaxError as error:
+        return error
+    except (ValueError, RecursionError, MemoryError):
+        return None
+
+
+def _code_in(text: str) -> str:
+    """
+    The code in an answer that marks none: the longest run of lines that is Python
+    and defines or imports something. The text itself if it is all code, or has none.
+    """
+    if isinstance(_parse(text), ast.Module):
+        return text
+    lines, best = text.split("\n"), []
+    for start, first in enumerate(lines):
+        if len(lines) - start <= len(best):
+            break
+        if not first.strip():
+            continue
+        # A run may be indented as a whole, as Markdown code is. It ends where that indent does.
+        indent = first[:len(first) - len(first.lstrip())]
+        run = []
+        for line in lines[start:]:
+            if line.strip() and not line.startswith(indent):
+                break
+            run.append(line[len(indent):])
+        while len(run) > len(best):
+            found = _parse("\n".join(run))
+            if isinstance(found, ast.Module):
+                if any(isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom)) for s in found.body):
+                    best = run
+                break
+            # Every shorter run that still has the bad line is bad too.
+            bad = found.lineno if found and found.lineno else len(run)
+            run = run[:min(bad, len(run)) - 1]
+    return "\n".join(best).strip("\n") or text
 
 
 def _blocks(text: str) -> list[str]:
     """
     The Python in an answer, block by block. Blocks marked as Python win over
-    unmarked ones, which are often sample output. No blocks: the text itself.
+    unmarked ones, which are often sample output. No blocks: the code in the text.
     """
-    fenced = [(lang.lower(), body) for lang, body in _FENCE.findall(text)] or [("python", b) for b in _TAGS.findall(text)]
+    fenced = [(lang.lower(), body) for _, lang, body in _FENCE.findall(text)] or [("python", b) for b in _TAGS.findall(text)]
     if not fenced:
-        return [text]
+        return [_code_in(text)]
     python = [body for lang, body in fenced if lang in ("python", "py", "python3")]
     unmarked = [body for lang, body in fenced if not lang]
     return [textwrap.dedent(body).strip("\n") for body in python or unmarked or [body for _, body in fenced]]
@@ -221,10 +268,35 @@ def _command(kind: str, work: Path, memory_mb: int) -> list[str]:
     ]
 
 
-def _memory_mb(pid: int) -> float:
-    """macOS ignores memory limits, so the parent has to watch."""
+# macOS ignores memory limits, so the parent has to watch. The resident size alone
+# misses memory that macOS has compressed; the footprint counts it.
+
+def _resident_mb(pid: int) -> float:
     seen = subprocess.run(["/bin/ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True)
     return int(seen.stdout.strip() or 0) / 1024
+
+
+@lru_cache(maxsize=1)
+def _libproc() -> ctypes.CDLL | None:
+    try:
+        library = ctypes.CDLL("/usr/lib/libproc.dylib")
+        library.proc_pid_rusage.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+        return library
+    except (OSError, AttributeError):
+        return None
+
+
+def _usage(pid: int) -> tuple[float, bool] | None:
+    """The highest footprint so far in MB, and whether the program has ended. Works until its end is collected."""
+    library = _libproc()
+    if library is None:
+        return None
+    # struct rusage_info_v4 in <sys/resource.h>: a 16-byte id, then 35 numbers.
+    numbers = (ctypes.c_uint64 * 37)()
+    if library.proc_pid_rusage(pid, 4, numbers) != 0:
+        return None
+    footprint, ended_at, highest = numbers[2 + 7], numbers[2 + 9], numbers[2 + 28]
+    return max(footprint, highest) / (1 << 20), ended_at != 0
 
 
 def run_code(answer: str, tests: str, time_s: float = 5.0, memory_mb: int = 256) -> CodeRun:
@@ -283,19 +355,21 @@ def _watch(kind: str, proc: subprocess.Popen, output: bytearray, time_s: float, 
     """Wait for the child to end. Returns a result only if it had to be stopped."""
     deadline, ready = time.monotonic() + _START_S[kind], False
     while True:
-        try:
-            proc.wait(_POLL_S)
+        # Read the memory before collecting the end, or a short peak would go unseen.
+        usage = _usage(proc.pid) if kind == "macos" else None
+        ended = usage[1] if usage else proc.poll() is not None
+        if kind == "macos" and max(usage[0] if usage else 0, 0 if ended else _resident_mb(proc.pid)) > memory_mb:
+            return CodeRun(False, "memory", f"It used more than {memory_mb} MB.")
+        if ended:
+            proc.wait()
             return None
-        except subprocess.TimeoutExpired:
-            pass
         if not ready and b"\n" in output:
             ready, deadline = True, time.monotonic() + time_s
         if time.monotonic() > deadline:
             if not ready:
                 return CodeRun(False, "no_sandbox", "The sandbox took too long to start.")
             return CodeRun(False, "time", f"It was still running after {time_s:g} seconds.")
-        if kind == "macos" and _memory_mb(proc.pid) > memory_mb:
-            return CodeRun(False, "memory", f"It used more than {memory_mb} MB.")
+        time.sleep(_POLL_S)
 
 
 def _stop(kind: str, proc: subprocess.Popen, name: str) -> None:

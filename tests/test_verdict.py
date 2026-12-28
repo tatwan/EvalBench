@@ -1,4 +1,3 @@
-import itertools
 import json
 from pathlib import Path
 
@@ -144,33 +143,22 @@ def test_equal_score_and_size_goes_to_the_faster():
     assert v.pick == 2
 
 
+def test_a_decision_still_missing_is_counted_per_model():
+    v = decide(field(*ALL, change={(NEMO, WALLET): "unclear", (GPT, WALLET): "unclear"}))
+    assert v.unclear == {NEMO: 1, GPT: 1}
+
+
+@pytest.mark.parametrize("bar,total,count", [(0.7, 8, 6), (0.7, 10, 7), (1.0, 1, 1), (0.1, 30, 3)])
+def test_bar_count(bar, total, count):
+    full = dict.fromkeys(range(total), "right")
+    short = {i: "right" if i < count - 1 else "wrong" for i in range(total)}
+    enough = {i: "right" if i < count else "wrong" for i in range(total)}
+    assert decide([Contender(1, "m", 1.0, 1.0, False, full)], bar).bar_count == count
+    assert decide([Contender(1, "m", 1.0, 1.0, False, enough)], bar).kind == "pick"
+    assert decide([Contender(1, "m", 1.0, 1.0, False, short)], bar).kind == "none"
+
+
 # ── The route ─────────────────────────────────────────────
-
-_n = itertools.count(1)
-
-
-@pytest.fixture()
-def make_run(db):
-    def make(task="reasoning", status="completed", results=(("right", "right"), ("right", "wrong")), **config):
-        n = next(_n)
-        dataset = db_models.GoldenDataset(name=f"verdict-set-{n}", source="manual")
-        models = [db_models.Model(name=f"verdict-{n}-{i}", size_gb=i + 1.0) for i in range(len(results))]
-        db.add_all([dataset, *models])
-        db.flush()
-        items = [db_models.GoldenItem(dataset_id=dataset.id, input="Q", expected_output="1") for _ in results[0]]
-        run = db_models.EvalRun(status=status, config_json={
-            "taskType": task, "datasetId": dataset.id, "modelIds": [m.id for m in models], **config})
-        db.add_all([run, *items])
-        db.commit()
-        for model, row in zip(models, results):
-            for item, result in zip(items, row):
-                if result:
-                    a = answers.save_answer(db, run_id=run.id, model_id=model.id, item_id=item.id, text="1",
-                                            status="answered", tokens_per_second=40.0)
-                    answers.add_check(db, a.id, "correct", "rule", result)
-        return run, models, items
-    return make
-
 
 def test_route_gives_the_verdict(client, make_run):
     run, models, _ = make_run()
@@ -238,3 +226,22 @@ def test_the_bar_is_saved_with_the_run(client, db, make_run):
     assert client.post("/api/eval-runs", json=body).json()["configJson"]["bar"] == 0.7
     assert client.post("/api/eval-runs", json={**body, "bar": 0.9}).json()["configJson"]["bar"] == 0.9
     assert client.post("/api/eval-runs", json={**body, "bar": 1.5}).status_code == 422
+
+
+def test_route_can_compare_only_some_of_the_models(client, make_run):
+    run, models, _ = make_run(results=(("right", "right"), ("right", "wrong"), ("right", "wrong")), bar=0.5)
+    ids = [models[1].id, models[2].id]
+    body = client.get(f"/api/eval-runs/{run.id}/verdict", params={"model_ids": ids}).json()
+    assert (body["pick"], body["runnerUp"], body["wording"]) == (*ids, "matches")
+    assert set(body["scores"]) == {str(i) for i in ids} and body["total"] == 2
+
+
+def test_route_says_how_many_are_needed_and_how_many_are_unclear(client, make_run):
+    run, models, _ = make_run(results=(("right", "unclear"), ("right", "right")))
+    body = client.get(f"/api/eval-runs/{run.id}/verdict").json()
+    assert body["barCount"] == 2 and body["unclear"] == {str(models[0].id): 1}
+
+
+def test_a_run_without_a_bar_has_no_bar_count(client, make_run):
+    run, _, _ = make_run(evidence="rescored")
+    assert client.get(f"/api/eval-runs/{run.id}/verdict").json()["barCount"] == 0

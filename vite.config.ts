@@ -11,11 +11,11 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "client", "src"),
-      "@shared": path.resolve(import.meta.dirname, "shared"),
-      "@assets": path.resolve(import.meta.dirname, "attached_assets"),
     },
   },
   root: path.resolve(import.meta.dirname, "client"),
+  // The browser tests keep their own, so they never disturb a dev server that is running.
+  cacheDir: path.resolve(import.meta.dirname, process.env.EVALBENCH_VITE_CACHE ?? "node_modules/.vite"),
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
@@ -25,7 +25,7 @@ export default defineConfig({
     proxy: {
       // All /api requests are forwarded to the FastAPI backend
       "/api": {
-        target: "http://localhost:8001",
+        target: process.env.EVALBENCH_API ?? "http://localhost:8001",
         changeOrigin: true,
       },
     },

@@ -1,7 +1,7 @@
 import os
 import asyncio
 import httpx
-from typing import Any
+from typing import Any, Literal
 
 from backend.database import SessionLocal
 from backend.models import Setting
@@ -19,6 +19,14 @@ def invalidate_host_cache() -> None:
     _cached_host = None
 
 
+def as_address(text: str) -> str:
+    """An address as Ollama itself writes it, such as 0.0.0.0:11434, made into one that can be asked."""
+    text = text.strip().rstrip("/")
+    if text and "://" not in text:
+        text = f"http://{text}"
+    return text.replace("://0.0.0.0", "://127.0.0.1")
+
+
 def get_ollama_base() -> str:
     global _cached_host
     if _cached_host is not None:
@@ -28,20 +36,20 @@ def get_ollama_base() -> str:
     try:
         setting = db.query(Setting).filter_by(key="ollama_host").first()
         if setting and setting.value:
-            _cached_host = setting.value.rstrip("/")
+            _cached_host = as_address(setting.value)
             return _cached_host
     except Exception:
         pass
     finally:
         db.close()
 
-    _cached_host = os.getenv("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
+    _cached_host = as_address(os.getenv("OLLAMA_HOST", "")) or "http://localhost:11434"
     return _cached_host
 
 
 async def check_status(base_url: str | None = None) -> dict[str, Any]:
     try:
-        base = (base_url or get_ollama_base()).rstrip("/")
+        base = as_address(base_url or "") or get_ollama_base()
         async with httpx.AsyncClient() as client:
             res = await client.get(f"{base}/api/tags", timeout=3.0)
             res.raise_for_status()
@@ -52,9 +60,26 @@ async def check_status(base_url: str | None = None) -> dict[str, Any]:
         return {"ok": False, "model_count": 0, "models": [], "error": str(e)}
 
 
-async def list_models() -> list[dict]:
+async def list_models() -> list[dict] | None:
+    """None: Ollama could not be reached, so nobody can tell. An empty list: it has no models."""
     result = await check_status()
-    return result["models"] if result["ok"] else []
+    return result["models"] if result["ok"] else None
+
+
+def is_installed(name: str, family: str | None, names: set[str] | None) -> bool | None:
+    """`names` is what Ollama has, or None when it could not be reached."""
+    if family == "cloud":
+        return False
+    return None if names is None else name in names
+
+
+def kind_of(name: str, family: str | None, abilities: list[str] | None) -> Literal["answers", "embeddings"]:
+    """Whether a model writes answers or turns text into vectors. The name is a guess for when Ollama does not say."""
+    if abilities:
+        return "embeddings" if "embedding" in abilities else "answers"
+    name = name.lower()
+    looks_like_it = "bert" in (family or "").lower() or "embed" in name or "minilm" in name
+    return "embeddings" if looks_like_it else "answers"
 
 
 def _is_retryable_error(exc: Exception) -> bool:

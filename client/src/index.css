@@ -1,113 +1,76 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* The one place for colour, type and motion. DESIGN.md says what each is for.
+   --pick is the picked model and the slab's one action, and nothing else. */
 @layer base {
   :root {
-    --background: 60 9% 98%;
-    --foreground: 24 10% 10%;
+    --bg: #F7F5FF;
+    --card: #FFFFFF;
+    --ink: #1C1433;
+    --mut: #5F5878;
+    --line: #E1DBF4;
+    --ctl: #8B82A8;
+    --tint: #EFEAFF;
+    --brand: #6D28D9;
+    --onbrand: #FFFFFF;
+    --slab: #5B21B6;
+    --slab2: #7438D0;
+    --slabmut: #E9DFFF;
+    --pick: #FFD43B;
+    --onpick: #241900;
+    --okb: #D8F3E3;
+    --okl: #A9DDC0;
+    --oki: #0B5A38;
+    --nob: #FFFFFF;
+    --nol: #E3C9CF;
+    --noi: #A3213F;
+    --note: #FFF4D6;
+    --noteink: #4A3300;
+    --dot: #DDD3F8;
+    --dotl: #5B4A8A;
+    --track: #EDE8FB;
 
-    --card: 0 0% 100%;
-    --card-foreground: 24 10% 10%;
-    --card-border: 20 6% 90%;
+    --disp: "Outfit Variable", ui-rounded, system-ui, sans-serif;
+    --body: "Onest Variable", system-ui, sans-serif;
+    --mono: "JetBrains Mono Variable", ui-monospace, monospace;
 
-    --popover: 0 0% 100%;
-    --popover-foreground: 24 10% 10%;
-    --popover-border: 20 6% 90%;
-
-    --primary: 262 83% 58%;
-    --primary-foreground: 0 0% 100%;
-    --primary-border: hsl(262 83% 58%);
-
-    --secondary: 60 5% 96%;
-    --secondary-foreground: 24 10% 10%;
-    --secondary-border: hsl(20 6% 90%);
-
-    --muted: 60 5% 96%;
-    --muted-foreground: 24 5% 64%;
-    --muted-border: hsl(20 6% 90%);
-
-    --accent: 60 5% 96%;
-    --accent-foreground: 24 10% 10%;
-    --accent-border: hsl(20 6% 90%);
-
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 100%;
-    --destructive-border: hsl(0 72% 51%);
-
-    --border: 20 6% 90%;
-    --input: 20 6% 90%;
-    --ring: 262 83% 58%;
-
-    --button-outline: hsl(20 6% 83%);
-    --badge-outline: hsl(20 6% 83%);
-
-    --sidebar: 0 0% 100%;
-    --sidebar-foreground: 24 10% 10%;
-    --sidebar-border: 20 6% 90%;
-    --sidebar-accent: 251 91% 95%;
-    --sidebar-accent-foreground: 262 83% 58%;
-    --sidebar-accent-border: hsl(251 91% 95%);
-    --sidebar-primary: 262 83% 58%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-primary-border: hsl(262 83% 58%);
-    --sidebar-ring: 262 83% 58%;
-
-    --chart-1: 262 83% 58%;
-    --chart-2: 200 98% 39%;
-    --chart-3: 161 94% 30%;
-    --chart-4: 32 95% 44%;
-    --chart-5: 0 72% 51%;
-
-    --radius: 0.75rem;
-
-    --font-sans: 'Plus Jakarta Sans', sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
+    --fast: 140ms cubic-bezier(.2, 0, 0, 1);
+    --std: 240ms cubic-bezier(.2, 0, 0, 1);
   }
 
-  body {
-    @apply bg-background text-foreground antialiased selection:bg-primary/20;
-    font-family: var(--font-sans);
+  [data-theme="dark"] {
+    --bg: #0D0918;
+    --card: #171126;
+    --ink: #F3EFFF;
+    --mut: #ADA3C9;
+    --line: #2D2444;
+    --ctl: #7F739F;
+    --tint: #251B3D;
+    --brand: #B79CFF;
+    --onbrand: #1A0B3B;
+    --slab: #3A1580;
+    --slab2: #5628AC;
+    --slabmut: #DCCFFF;
+    --okb: #123F2C;
+    --okl: #23694B;
+    --oki: #A6F0C9;
+    --nob: #1B1329;
+    --nol: #56303F;
+    --noi: #FFABBC;
+    --note: #372A0A;
+    --noteink: #FFE7A3;
+    --dot: #4A3B73;
+    --dotl: #B8A9E6;
+    --track: #251B3D;
   }
 
-  h1, h2, h3, h4, h5, h6 {
-    @apply tracking-tight;
-  }
-  
   code, pre {
-    font-family: var(--font-mono);
+    font-family: var(--mono);
   }
 }
 
-@layer utilities {
-  .glass-panel {
-    @apply bg-card/80 backdrop-blur-xl border border-border shadow-sm;
-  }
-  
-  .text-gradient {
-    @apply bg-clip-text text-transparent bg-gradient-to-r from-violet-600 to-sky-600;
-  }
-  
-  .text-gradient-primary {
-    @apply bg-clip-text text-transparent bg-gradient-to-r from-violet-600 to-violet-400;
-  }
-
-  .shadow-soft {
-    box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.06), 0 1px 2px -1px rgb(0 0 0 / 0.06);
-  }
-
-  .hover-elevate {
-    @apply transition-transform duration-150 hover:-translate-y-0.5 hover:shadow-sm;
-  }
-
-  .active-elevate-2 {
-    @apply active:translate-y-0 active:shadow-none;
-  }
-}
-
-/* Custom Scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -116,8 +79,7 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  @apply bg-border rounded-full border-2 border-background;
-}
-::-webkit-scrollbar-thumb:hover {
-  @apply bg-muted-foreground;
+  background: var(--ctl);
+  border: 2px solid var(--bg);
+  border-radius: 99px;
 }

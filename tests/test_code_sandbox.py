@@ -157,6 +157,40 @@ def test_python_tags_are_read_like_fences():
     assert strip_fences("[PYTHON]\nx=1\n[/PYTHON]\n[TESTS]\nassert x==1\n[/TESTS]") == "x=1"
 
 
+PROSE = "Here is the function:\n\n"
+
+
+@needs_sandbox
+@pytest.mark.parametrize("answer", [
+    f"~~~python\n{GOOD}\n~~~", f"{PROSE}{GOOD}", f"{PROSE}{GOOD}\n\nThis adds two numbers.",
+    f"{PROSE}import math\n\n{GOOD}",
+])
+def test_code_without_backticks(answer):
+    assert run_code(answer, T).passed
+
+
+@needs_sandbox
+def test_wrong_code_after_prose_still_fails():
+    assert run_code(PROSE + "def add(a,b):\n    return a-b", T).reason == "failed"
+
+
+def test_a_fence_is_closed_by_its_own_character():
+    assert strip_fences("~~~python\nx='''\n```\n'''\n~~~\nDone") == "x='''\n```\n'''"
+    assert strip_fences("````python\nx=1\n````") == "x=1"
+
+
+def test_only_code_is_taken_from_plain_text():
+    assert strip_fences(f"{PROSE}{GOOD}\n\nThis adds two numbers.") == GOOD
+    assert strip_fences("I cannot write that function.") == "I cannot write that function."
+    assert strip_fences("Here you go:\n\n    def f():\n        return 1\n\nThat is all.") == "def f():\n    return 1"
+
+
+def test_a_long_answer_without_code_is_read_quickly():
+    started = time.time()
+    strip_fences("value = 1\nthis is not code\n" * 4000)
+    assert time.time() - started < 2
+
+
 @needs_sandbox
 def test_a_broken_snippet_beside_working_code_is_left_out():
     answer = f"```python\n{GOOD}\n```\nYou could change this line:\n```python\nreturn a + b +\n```"
@@ -203,6 +237,28 @@ def test_signalling_another_program_is_blocked():
 
 
 needs_macos = pytest.mark.skipif(code_sandbox.available() != "macos", reason="checks the macOS sandbox profile")
+
+
+@needs_macos
+def test_memory_counts_compressed_memory(monkeypatch):
+    """When the Mac is short of memory it compresses a program's, and the resident size stays small."""
+    monkeypatch.setattr(code_sandbox, "_resident_mb", lambda pid: 1.0)
+    code = 'import time\nx = b"x" * (300 << 20)\ntime.sleep(1)\n' + GOOD
+    assert run_code(code, T).reason == "memory"
+
+
+@needs_macos
+def test_peak_memory_is_checked_after_the_end(monkeypatch):
+    """A short peak between two readings still counts."""
+    monkeypatch.setattr(code_sandbox, "_POLL_S", 1.5)
+    assert run_code('x = b"x" * (300 << 20)\ndel x\n' + GOOD, T).reason == "memory"
+
+
+@needs_macos
+def test_without_the_footprint_the_resident_size_is_used(monkeypatch):
+    monkeypatch.setattr(code_sandbox, "_libproc", lambda: None)
+    assert run_code(GOOD, T).passed
+    assert run_code('import time\nx = b"x" * (300 << 20)\ntime.sleep(2)\n' + GOOD, T, time_s=10).reason == "memory"
 
 
 @needs_macos

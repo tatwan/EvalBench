@@ -1,627 +1,248 @@
-import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import {
-  useSettings,
-  useUpdateSetting,
-  useTestSettingConnection,
-  useWipeData,
-  type SettingConnectionTarget,
-} from "@/hooks/use-settings";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup, SelectLabel, SelectSeparator } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import { Settings as SettingsIcon, Save, Server, Scale, Key, Loader2, FlaskConical, AlertOctagon, Check } from "lucide-react";
-import { useToast } from "@/hooks/use-toast";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTheme } from "next-themes";
+import { Alert } from "@/components/pick/Alert";
+import { Dialog } from "@/components/pick/Dialog";
+import { JUDGES, OFFERS, SETTINGS, useSummaries } from "@/hooks/use-library";
+import { deleteResults, getJudges, getOffers, getSettings, saveSetting, testSetting, type CloudOffer, type Setting } from "@/lib/api";
+import { PROVIDERS, jsonIn, providerName, type Provider } from "@/lib/providers";
 
-type EvalProvider = "openai" | "anthropic" | "gemini" | "groq" | "grok";
-
-const EVAL_PROVIDERS: Array<{ id: EvalProvider; label: string }> = [
-  { id: "openai", label: "OpenAI" },
-  { id: "anthropic", label: "Anthropic" },
-  { id: "gemini", label: "Gemini" },
-  { id: "groq", label: "Groq" },
-  { id: "grok", label: "xAI Grok" },
-];
-
-const JUDGE_NONE = "__judge_none__";
-
-function parseJsonSetting<T>(value: string | null | undefined, fallback: T): T {
-  if (!value) return fallback;
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return fallback;
-  }
-}
+const THEMES = [["light", "Light"], ["dark", "Dark"], ["system", "Same as this computer"]] as const;
+const USUAL_ADDRESS = "http://localhost:11434";
+const OFF = ["", "0", "false", "no", "off"];
 
 export default function Settings() {
-  const { data: settings = [], isLoading: settingsLoading } = useSettings();
-  const updateSetting = useUpdateSetting();
-  const testConnection = useTestSettingConnection();
-  const wipeData = useWipeData();
-  const { toast } = useToast();
-
-  const { data: liveModels } = useQuery<{
-    openai: Array<{id: string; label: string}>;
-    anthropic: Array<{id: string; label: string}>;
-    gemini: Array<{id: string; label: string}>;
-    groq: Array<{id: string; label: string}>;
-    grok: Array<{id: string; label: string}>;
-  }>({
-    queryKey: ["/api/settings/judge-models"],
-    staleTime: 5 * 60 * 1000, // cache for 5 minutes
-  });
-  const { data: evalModels } = useQuery<Record<EvalProvider, Array<{ id: string; label: string; capabilities: string[] }>>>({
-    queryKey: ["/api/settings/eval-models"],
-    staleTime: 5 * 60 * 1000,
-  });
-
-  const [ollamaHost, setOllamaHost] = useState("http://localhost:11434");
-  const [judgeEnabled, setJudgeEnabled] = useState(false);
-  const [judgeModel, setJudgeModel] = useState(JUDGE_NONE);
-  const [openAiKey, setOpenAiKey] = useState("");
-  const [anthropicKey, setAnthropicKey] = useState("");
-  const [geminiKey, setGeminiKey] = useState("");
-  const [groqKey, setGroqKey] = useState("");
-  const [grokKey, setGrokKey] = useState("");
-  const [allowedEvalProviders, setAllowedEvalProviders] = useState<EvalProvider[]>(EVAL_PROVIDERS.map((provider) => provider.id));
-  const [allowedEvalModels, setAllowedEvalModels] = useState<Record<string, string[]>>({});
-  const [testingTarget, setTestingTarget] = useState<SettingConnectionTarget | null>(null);
-
-  // Sync state when DB loads
-  useEffect(() => {
-    if (settings.length > 0) {
-      const storedJudgeModel = settings.find(s => s.key === "judge_model")?.value || "";
-      const storedJudgeEnabled = settings.find(s => s.key === "judge_enabled")?.value;
-      setOllamaHost(settings.find(s => s.key === "ollama_host")?.value || "http://localhost:11434");
-      setJudgeEnabled(storedJudgeEnabled ? !["", "0", "false", "no", "off"].includes(storedJudgeEnabled.toLowerCase()) : Boolean(storedJudgeModel));
-      setJudgeModel(storedJudgeModel || JUDGE_NONE);
-      setOpenAiKey(settings.find(s => s.key === "openai_api_key")?.value || "");
-      setAnthropicKey(settings.find(s => s.key === "anthropic_api_key")?.value || "");
-      setGeminiKey(settings.find(s => s.key === "gemini_api_key")?.value || "");
-      setGroqKey(settings.find(s => s.key === "groq_api_key")?.value || "");
-      setGrokKey(settings.find(s => s.key === "grok_api_key")?.value || "");
-      setAllowedEvalProviders(
-        parseJsonSetting<EvalProvider[]>(
-          settings.find((s) => s.key === "allowed_eval_providers")?.value,
-          [],
-        )
-      );
-      setAllowedEvalModels(
-        parseJsonSetting<Record<string, string[]>>(
-          settings.find((s) => s.key === "allowed_eval_models")?.value,
-          {},
-        )
-      );
-    }
-  }, [settings]);
-
-  const activeJudgeModel = judgeEnabled && judgeModel !== JUDGE_NONE ? judgeModel : "";
-
-  const connectionPayload = {
-    ollamaHost,
-    judgeModel: activeJudgeModel,
-    openaiApiKey: openAiKey,
-    anthropicApiKey: anthropicKey,
-    geminiApiKey: geminiKey,
-    groqApiKey: groqKey,
-    grokApiKey: grokKey,
-  };
-
-  const handleTestConnection = async (target: SettingConnectionTarget) => {
-    setTestingTarget(target);
-    try {
-      const result = await testConnection.mutateAsync({
-        target,
-        ...connectionPayload,
-      });
-      toast({
-        title: result.ok ? `${labelForTarget(target)} looks ready` : `${labelForTarget(target)} needs attention`,
-        description: result.details ? `${result.message} ${result.details}` : result.message,
-        variant: result.ok ? "default" : "destructive",
-      });
-    } catch (error: any) {
-      toast({
-        title: `Failed to test ${labelForTarget(target)}`,
-        description: error.message,
-        variant: "destructive",
-      });
-    } finally {
-      setTestingTarget(null);
-    }
-  };
-
-  const handleSave = async () => {
-    try {
-      if (ollamaHost) await updateSetting.mutateAsync({ key: "ollama_host", value: ollamaHost });
-      await updateSetting.mutateAsync({ key: "judge_enabled", value: judgeEnabled ? "true" : "false" });
-      await updateSetting.mutateAsync({ key: "judge_model", value: judgeModel === JUDGE_NONE ? "" : judgeModel });
-      if (openAiKey !== undefined) await updateSetting.mutateAsync({ key: "openai_api_key", value: openAiKey });
-      if (anthropicKey !== undefined) await updateSetting.mutateAsync({ key: "anthropic_api_key", value: anthropicKey });
-      if (geminiKey !== undefined) await updateSetting.mutateAsync({ key: "gemini_api_key", value: geminiKey });
-      if (groqKey !== undefined) await updateSetting.mutateAsync({ key: "groq_api_key", value: groqKey });
-      if (grokKey !== undefined) await updateSetting.mutateAsync({ key: "grok_api_key", value: grokKey });
-      await updateSetting.mutateAsync({ key: "allowed_eval_providers", value: JSON.stringify(allowedEvalProviders) });
-      await updateSetting.mutateAsync({ key: "allowed_eval_models", value: JSON.stringify(allowedEvalModels) });
-
-      toast({ title: "Settings saved successfully", variant: "default" });
-    } catch (e: any) {
-      toast({ title: "Failed to save settings", description: e.message, variant: "destructive" });
-    }
-  };
-
-  const handleWipeData = async () => {
-    try {
-      await wipeData.mutateAsync();
-      toast({ title: "Evaluation Data Wiped", description: "All captured stats, runs, and evals have been permanently deleted.", variant: "default" });
-    } catch (e: any) {
-      toast({ title: "Failed to wipe data", description: e.message, variant: "destructive" });
-    }
-  };
-
-  const renderTestButton = (target: SettingConnectionTarget, label = "Test", disabled = false) => {
-    const isTesting = testingTarget === target && testConnection.isPending;
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="shrink-0 gap-2"
-        disabled={testConnection.isPending || disabled}
-        onClick={() => handleTestConnection(target)}
-      >
-        {isTesting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FlaskConical className="w-4 h-4" />}
-        {isTesting ? "Testing..." : label}
-      </Button>
-    );
-  };
-
-  const toggleAllowedProvider = (provider: EvalProvider) => {
-    setAllowedEvalProviders((prev) =>
-      prev.includes(provider)
-        ? prev.filter((item) => item !== provider)
-        : [...prev, provider]
-    );
-  };
-
-  const toggleAllowedModel = (provider: EvalProvider, modelId: string, checked: boolean) => {
-    setAllowedEvalModels((prev) => {
-      const current = prev[provider] ?? [];
-      const next = checked
-        ? [...current, modelId]
-        : current.filter((item) => item !== modelId);
-      return {
-        ...prev,
-        [provider]: Array.from(new Set(next)),
-      };
-    });
-  };
-
-  if (settingsLoading) {
-    return <div className="flex items-center justify-center py-24"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div></div>;
-  }
-
+  const { data, isError, refetch } = useQuery({ queryKey: SETTINGS, queryFn: getSettings, staleTime: 0 });
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold flex items-center gap-3">
-          <SettingsIcon className="w-8 h-8 text-primary" /> Settings
-        </h1>
-        <p className="text-muted-foreground mt-2">Configure evaluation engines, judge models, and environment variables.</p>
-      </div>
-
-      <div className="grid grid-cols-1 gap-6">
-        
-        {/* Core Settings */}
-        <Card className="border-border bg-card">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2"><Server className="w-5 h-5 text-sky-400" /> Local Host Configuration</CardTitle>
-            <CardDescription>Ollama instance URL for local inference.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Ollama Host URL</label>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <Input 
-                  value={ollamaHost} 
-                  onChange={e => setOllamaHost(e.target.value)} 
-                  placeholder="http://localhost:11434"
-                  className="font-mono bg-muted"
-                />
-                {renderTestButton("ollama", "Test Connection")}
-              </div>
-              <p className="text-xs text-muted-foreground">Applies immediately for discovery, evaluation runs, and judge calls.</p>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* LLM-as-Judge Settings */}
-        <Card className="border-border bg-card">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2"><Scale className="w-5 h-5 text-purple-400" /> LLM-as-Judge</CardTitle>
-            <CardDescription>Turn subjective judge scoring on only when you want it. When it is off, EvalBench skips judge metrics for every run.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center justify-between rounded-lg border border-border bg-muted/40 px-4 py-3">
-              <div className="space-y-1">
-                <div className="text-sm font-medium">Enable LLM-as-Judge</div>
-                <p className="text-xs text-muted-foreground">Summarization, QA-style, and RAG judge metrics are skipped when this is off.</p>
-              </div>
-              <Switch checked={judgeEnabled} onCheckedChange={setJudgeEnabled} />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Judge Model</label>
-              <Select value={judgeModel} onValueChange={setJudgeModel} disabled={!judgeEnabled}>
-                <SelectTrigger className="w-full bg-muted">
-                  <SelectValue placeholder="Select a judge model" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectLabel>Judge Mode</SelectLabel>
-                    <SelectItem value={JUDGE_NONE}>No judge selected</SelectItem>
-                  </SelectGroup>
-                  <SelectSeparator />
-                  <SelectGroup>
-                    <SelectLabel>OpenAI</SelectLabel>
-                    {(liveModels?.openai && liveModels.openai.length > 0
-                      ? liveModels.openai
-                      : [
-                          { id: "gpt-5.4", label: "GPT-5.4" },
-                          { id: "gpt-5.4-mini", label: "GPT-5.4 mini" },
-                          { id: "gpt-5.4-nano", label: "GPT-5.4 nano" },
-                          { id: "o4-mini", label: "o4-mini" },
-                          { id: "o3", label: "o3" },
-                        ]
-                    ).map(m => (
-                      <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
-                    ))}
-                  </SelectGroup>
-                  <SelectSeparator />
-                  <SelectGroup>
-                    <SelectLabel>Anthropic (Claude)</SelectLabel>
-                    {(liveModels?.anthropic && liveModels.anthropic.length > 0
-                      ? liveModels.anthropic
-                      : [
-                          { id: "claude-opus-4-6", label: "Claude Opus 4.6 (Most Capable)" },
-                          { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6 (Balanced)" },
-                          { id: "claude-haiku-4-5-20251001", label: "Claude Haiku 4.5 (Fast)" },
-                        ]
-                    ).map(m => (
-                      <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
-                    ))}
-                  </SelectGroup>
-                  <SelectSeparator />
-                  <SelectGroup>
-                    <SelectLabel>Google (Gemini)</SelectLabel>
-                    {(liveModels?.gemini && liveModels.gemini.length > 0
-                      ? liveModels.gemini
-                      : [
-                          { id: "gemini-3.1-pro", label: "Gemini 3.1 Pro" },
-                          { id: "gemini-3.1-flash", label: "Gemini 3.1 Flash" },
-                        ]
-                    ).map(m => (
-                      <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
-                    ))}
-                  </SelectGroup>
-                  <SelectSeparator />
-                  <SelectGroup>
-                    <SelectLabel>Groq (Fast Inference)</SelectLabel>
-                    {(liveModels?.groq && liveModels.groq.length > 0
-                      ? liveModels.groq
-                      : [
-                          { id: "groq-llama-3.3-70b-versatile", label: "Llama 3.3 70B Versatile" },
-                          { id: "groq-llama-3.1-8b-instant", label: "Llama 3.1 8B Instant" },
-                          { id: "groq-mixtral-8x7b-32768", label: "Mixtral 8x7B" },
-                        ]
-                    ).map(m => (
-                      <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
-                    ))}
-                  </SelectGroup>
-                  <SelectSeparator />
-                  <SelectGroup>
-                    <SelectLabel>xAI Grok</SelectLabel>
-                    {(liveModels?.grok && liveModels.grok.length > 0
-                      ? liveModels.grok
-                      : [
-                          { id: "grok-4", label: "Grok 4" },
-                          { id: "grok-3", label: "Grok 3" },
-                        ]
-                    ).map(m => (
-                      <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">
-                {!judgeEnabled
-                  ? "Judge scoring is currently off."
-                  : liveModels
-                    ? "Showing live models from your configured providers."
-                    : "Configure API keys above to see live model lists from each provider."}
-              </p>
-            </div>
-            <div className="flex justify-end">
-              {renderTestButton("judge", "Test Judge Setup", !judgeEnabled || !activeJudgeModel)}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border bg-card">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2"><Check className="w-5 h-5 text-emerald-500" /> Frontier Evaluation Allowlist</CardTitle>
-            <CardDescription>Choose which cloud vendors and specific models can appear as evaluated frontier models in the Eval Wizard.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Allowed Providers</label>
-              <div className="flex flex-wrap gap-2">
-                {EVAL_PROVIDERS.map((provider) => {
-                  const enabled = allowedEvalProviders.includes(provider.id);
-                  return (
-                    <Button
-                      key={provider.id}
-                      type="button"
-                      variant={enabled ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => toggleAllowedProvider(provider.id)}
-                    >
-                      {provider.label}
-                    </Button>
-                  );
-                })}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Disabled providers stay hidden in the Eval Wizard. The active judge model is always excluded from eval selection even if it is allowed here.
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              <label className="text-sm font-medium">Allowed Models By Provider</label>
-              {EVAL_PROVIDERS.map((provider) => {
-                const models = evalModels?.[provider.id] ?? [];
-                const enabled = allowedEvalProviders.includes(provider.id);
-                const selected = allowedEvalModels[provider.id] ?? [];
-                return (
-                  <div key={provider.id} className="rounded-lg border border-border p-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <div className="font-medium">{provider.label}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {selected.length > 0
-                            ? `${selected.length} model${selected.length === 1 ? "" : "s"} explicitly allowed`
-                            : "No specific model filter saved — all models from this enabled provider will be shown."}
-                        </div>
-                      </div>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button type="button" variant="outline" size="sm" disabled={!enabled || models.length === 0}>
-                            {models.length === 0 ? "No live models" : "Choose Models"}
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-[340px]">
-                          <DropdownMenuLabel>{provider.label}</DropdownMenuLabel>
-                          <DropdownMenuSeparator />
-                          {models.map((model) => (
-                            <DropdownMenuCheckboxItem
-                              key={model.id}
-                              checked={selected.includes(model.id)}
-                              onCheckedChange={(checked) => toggleAllowedModel(provider.id, model.id, Boolean(checked))}
-                            >
-                              <div className="flex w-full items-center justify-between gap-3">
-                                <span>{model.label}</span>
-                                <span className="text-[10px] text-muted-foreground">
-                                  {model.capabilities.join(" / ")}
-                                </span>
-                              </div>
-                            </DropdownMenuCheckboxItem>
-                          ))}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                    {selected.length > 0 ? (
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {selected.map((modelId) => (
-                          <Button
-                            key={modelId}
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-7 text-xs"
-                            onClick={() => toggleAllowedModel(provider.id, modelId, false)}
-                          >
-                            {models.find((model) => model.id === modelId)?.label ?? modelId}
-                          </Button>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* API Keys (Preparation for Phase 4) */}
-        <Card className="border-border bg-card">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2"><Key className="w-5 h-5 text-amber-400" /> API Keys (Cloud Providers)</CardTitle>
-            <CardDescription>For evaluating or acting as a judge via cloud APIs.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">OpenAI API Key</label>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <Input 
-                  type="password"
-                  value={openAiKey} 
-                  onChange={e => setOpenAiKey(e.target.value)} 
-                  placeholder="sk-proj-..."
-                  className="font-mono bg-muted"
-                />
-                {renderTestButton("openai")}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Anthropic API Key</label>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <Input 
-                  type="password"
-                  value={anthropicKey} 
-                  onChange={e => setAnthropicKey(e.target.value)} 
-                  placeholder="sk-ant-..."
-                  className="font-mono bg-muted"
-                />
-                {renderTestButton("anthropic")}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Google Gemini API Key</label>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <Input 
-                  type="password"
-                  value={geminiKey} 
-                  onChange={e => setGeminiKey(e.target.value)} 
-                  placeholder="AIzaSy..."
-                  className="font-mono bg-muted"
-                />
-                {renderTestButton("gemini")}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Groq API Key <span className="text-[10px] text-muted-foreground font-normal">(fast inference — api.groq.com)</span></label>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <Input 
-                  type="password"
-                  value={groqKey} 
-                  onChange={e => setGroqKey(e.target.value)} 
-                  placeholder="gsk_..."
-                  className="font-mono bg-muted"
-                />
-                {renderTestButton("groq")}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">xAI Grok API Key <span className="text-[10px] text-muted-foreground font-normal">(api.x.ai)</span></label>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <Input 
-                  type="password"
-                  value={grokKey} 
-                  onChange={e => setGrokKey(e.target.value)} 
-                  placeholder="xai-..."
-                  className="font-mono bg-muted"
-                />
-                {renderTestButton("grok")}
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground pt-1 flex items-center gap-1">
-              🔒 Keys are encrypted at rest in your local database.
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Connection tests use the values currently in the form, so you can verify a host, judge, or API key before saving.
-            </p>
-          </CardContent>
-        </Card>
-
-        {/* Danger Zone */}
-        <Card className="border-red-900/50 bg-red-950/10">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-red-500">
-              <AlertOctagon className="w-5 h-5" /> Danger Zone
-            </CardTitle>
-            <CardDescription className="text-red-400/80">
-              Irreversible destructive actions for your workspace.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center p-4 border border-red-900/40 rounded-lg bg-background/50">
-              <div className="space-y-1 mb-4 sm:mb-0">
-                <h4 className="font-medium text-red-500">Reset Evaluation Data</h4>
-                <p className="text-sm text-muted-foreground mr-4">
-                  Permanently delete all captured SQL statistics, evaluation runs, battle ratings, and generated metrics to start from a clean slate. Models and Datasets will <b>not</b> be deleted, and new run IDs will start fresh again.
-                </p>
-              </div>
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button variant="destructive" className="shrink-0" disabled={wipeData.isPending}>
-                    {wipeData.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-                    Wipe Capture Data
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      This action cannot be undone. This will permanently delete all captured evaluation outputs, leaderboard rankings, and response caching from the SQLite database. Your imported datasets and pulled models will remain intact, and new run IDs will restart from a fresh state.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction 
-                      onClick={handleWipeData}
-                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                    >
-                      Yes, wipe evaluation data
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </div>
-          </CardContent>
-        </Card>
-
-        <div className="flex justify-end pt-4">
-          <Button 
-            onClick={handleSave} 
-            size="lg" 
-            className="flex gap-2"
-            disabled={updateSetting.isPending}
-          >
-            {updateSetting.isPending ? <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div> : <Save className="w-4 h-4" />}
-            Save Settings
-          </Button>
-        </div>
-
-      </div>
+    <div className="page">
+      <div><h1 className="t1" tabIndex={-1}>Settings</h1><p className="lede">Everything is kept on this computer.</p></div>
+      <Look />
+      {data ? <Form saved={data} />
+        : isError ? <Alert action={<button type="button" className="btn b-line" onClick={() => refetch()}>Try again</button>}>EvalBench could not read your settings.</Alert>
+        : <p className="mut" aria-busy="true">Reading your settings</p>}
+      <DeleteAll />
+      <p className="fine">EvalBench {__APP_VERSION__}</p>
     </div>
   );
 }
 
-function labelForTarget(target: SettingConnectionTarget): string {
-  switch (target) {
-    case "ollama":
-      return "Ollama";
-    case "judge":
-      return "Judge configuration";
-    case "openai":
-      return "OpenAI";
-    case "anthropic":
-      return "Anthropic";
-    case "gemini":
-      return "Gemini";
-    case "groq":
-      return "Groq";
-    case "grok":
-      return "xAI Grok";
+function Look() {
+  const { theme, setTheme } = useTheme();
+  return (
+    <section className="card">
+      <fieldset>
+        <legend className="ask">Light or dark</legend>
+        <div className="seg2">
+          {THEMES.map(([id, name]) => <label key={id}><input type="radio" name="theme" checked={theme === id} onChange={() => setTheme(id)} />{name}</label>)}
+        </div>
+      </fieldset>
+    </section>
+  );
+}
+
+// ── What is saved with the button ─────────────────────────
+
+type Values = {
+  host: string; judgeOn: boolean; judge: string;
+  keys: Partial<Record<Provider, string>>; // only what was typed: a saved key stays on the server
+  offered: Provider[]; only: Record<string, string[]>;
+};
+
+function read(saved: Setting[]): Values {
+  const value = (key: string) => saved.find((s) => s.key === key)?.value;
+  const judge = value("judge_model") ?? "", on = value("judge_enabled");
+  return {
+    host: value("ollama_host") ?? "", judge, judgeOn: on == null ? !!judge : !OFF.includes(on.toLowerCase()), keys: {},
+    offered: jsonIn(value("allowed_eval_providers"), PROVIDERS.map((p) => p.id)), only: jsonIn(value("allowed_eval_models"), {}),
+  };
+}
+
+/** What the server keeps for these values. */
+const written = (v: Values): Record<string, string> => ({
+  ollama_host: v.host.trim(), judge_enabled: String(v.judgeOn), judge_model: v.judge,
+  allowed_eval_providers: JSON.stringify(v.offered), allowed_eval_models: JSON.stringify(v.only),
+  ...Object.fromEntries(Object.entries(v.keys).filter(([, key]) => key.trim()).map(([id, key]) => [`${id}_api_key`, key.trim()])),
+});
+
+function Form({ saved }: { saved: Setting[] }) {
+  const client = useQueryClient();
+  const [now, setNow] = useState(() => read(saved)), [state, setState] = useState<{ busy?: boolean; said?: string; problem?: string }>({});
+  const offers = useQuery({ queryKey: OFFERS, queryFn: getOffers }), judges = useQuery({ queryKey: JUDGES, queryFn: getJudges });
+  const hasKey = (id: Provider) => saved.some((s) => s.key === `${id}_api_key` && s.isSet);
+  const change = (part: Partial<Values>) => { setNow((was) => ({ ...was, ...part })); setState({}); };
+
+  // What was typed for a key is not kept on the page once the server has it.
+  async function store(values: Record<string, string>) {
+    for (const [key, value] of Object.entries(values)) await saveSetting(key, value);
+    await Promise.all([client.invalidateQueries({ queryKey: SETTINGS }), client.invalidateQueries({ queryKey: OFFERS }), client.invalidateQueries({ queryKey: JUDGES })]);
   }
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (state.busy) return;
+    setState({ busy: true });
+    try {
+      await store(written(now));
+      setNow((was) => ({ ...was, keys: {} }));
+      setState({ said: "Saved." });
+    } catch {
+      setState({ problem: "Not everything was saved. Try it again." });
+    }
+  }
+  async function remove(id: Provider, input: HTMLInputElement | null) {
+    try {
+      await store({ [`${id}_api_key`]: "" });
+      input?.focus(); // the button that was used is gone
+      setState({ said: `The ${providerName(id)} key is removed.` });
+    } catch {
+      setState({ problem: "The key was not removed. Try it again." });
+    }
+  }
+
+  const judged = PROVIDERS.map((p) => ({ ...p, models: judges.data?.[p.id] ?? [] })).filter((p) => p.models.length);
+  const listed = judged.some((p) => p.models.some((m) => m.id === now.judge));
+  return (
+    <form className="page" onSubmit={save}>
+      <section className="card">
+        <h2>Ollama</h2>
+        <p className="lede">Ollama runs the models on this computer. Change the address only if yours is somewhere else.</p>
+        <div style={{ marginTop: 14, maxWidth: 560 }}>
+          <label className="l" htmlFor="host">Address of Ollama</label>
+          <div className="withbtn">
+            <input id="host" className="field mono" type="url" spellCheck={false} placeholder={USUAL_ADDRESS} value={now.host} onChange={(e) => change({ host: e.target.value })} />
+            <Test name="Test Ollama" what={{ target: "ollama", ...(now.host.trim() && { ollamaHost: now.host.trim() }) }} />
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Cloud models</h2>
+        <p className="lede">With a key you can compare your models with one in the cloud, or let one judge answers. Your questions then go to that company, and it may cost money. Keys are stored encrypted and never shown again.</p>
+        <div className="clouds">
+          {PROVIDERS.map((p) => (
+            <Cloud key={p.id} {...p} hasKey={hasKey(p.id)} typed={now.keys[p.id] ?? ""} offers={offers.data?.[p.id] ?? []} isReading={offers.isFetching}
+              isOffered={now.offered.includes(p.id)} only={now.only[p.id] ?? []} onKey={(key) => change({ keys: { ...now.keys, [p.id]: key } })} onRemove={(input) => remove(p.id, input)}
+              onOffer={(yes) => change({ offered: yes ? [...now.offered, p.id] : now.offered.filter((id) => id !== p.id) })}
+              onOnly={(ids) => change({ only: { ...now.only, [p.id]: ids } })} />
+          ))}
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Judge</h2>
+        <p className="lede">A judge is a cloud model that rates how well answers are written. Its scores are shown beside the result. It never decides right or wrong.</p>
+        <label className="tick" style={{ marginTop: 8 }}><input type="checkbox" checked={now.judgeOn} onChange={(e) => change({ judgeOn: e.target.checked })} />Let a judge score answers</label>
+        <div style={{ marginTop: 8, maxWidth: 560 }}>
+          <label className="l" htmlFor="judge">Judge model</label>
+          <div className="withbtn">
+            <select id="judge" className="field" disabled={!now.judgeOn} value={now.judge} onChange={(e) => change({ judge: e.target.value })}>
+              <option value="">None chosen</option>
+              {now.judge && !listed && <option value={now.judge}>{now.judge}</option>}
+              {judged.map((p) => <optgroup key={p.id} label={p.name}>{p.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</optgroup>)}
+            </select>
+            {now.judgeOn && now.judge && <Test name="Test the judge" what={{ target: "judge", judgeModel: now.judge, ...typedKeys(now) }} />}
+          </div>
+          {now.judgeOn && !judged.length && <p className="fine" style={{ marginTop: 8 }}>{judges.isFetching ? "Reading which models you can use" : "Save a key above first. Then its models are listed here."}</p>}
+        </div>
+      </section>
+
+      <div className="saving">
+        <button className="btn b-brand" aria-disabled={state.busy}>{state.busy ? "Saving" : "Save settings"}</button>
+        <span role="status">{state.said}</span>
+        <span className="warn" role="alert">{state.problem}</span>
+      </div>
+    </form>
+  );
+}
+
+const typedKeys = (v: Values) => Object.fromEntries(Object.entries(v.keys).filter(([, key]) => key.trim()).map(([id, key]) => [`${id}ApiKey`, key.trim()]));
+
+type CloudProps = {
+  id: Provider; name: string; looks: string; hasKey: boolean; typed: string; offers: CloudOffer[]; isReading: boolean; isOffered: boolean; only: string[];
+  onKey: (key: string) => void; onRemove: (input: HTMLInputElement | null) => void; onOffer: (yes: boolean) => void; onOnly: (ids: string[]) => void;
+};
+
+function Cloud({ id, name, looks, hasKey, typed, offers, isReading, isOffered, only, onKey, onRemove, onOffer, onOnly }: CloudProps) {
+  const input = useRef<HTMLInputElement>(null), count = only.filter((model) => offers.some((o) => o.id === model)).length;
+  return (
+    <fieldset>
+      <legend className="ask">{name}</legend>
+      {hasKey && <p className="haskey"><span>A key is saved.</span><button type="button" className="link" onClick={() => onRemove(input.current)}>Remove<span className="sr"> the {name} key</span></button></p>}
+      <div className="withbtn">
+        <input ref={input} className="field mono" type="password" autoComplete="off" aria-label={hasKey ? "Key, to replace the saved one" : "Key"} placeholder={hasKey ? "Type a new key to replace it" : looks} value={typed} onChange={(e) => onKey(e.target.value)} />
+        {(hasKey || typed.trim()) && <Test name="Test" about={`the ${name} key`} what={{ target: id, ...(typed.trim() && { [`${id}ApiKey`]: typed.trim() }) }} />}
+      </div>
+      <label className="tick"><input type="checkbox" checked={isOffered} onChange={(e) => onOffer(e.target.checked)} />Offer its models in New run</label>
+      {hasKey && isOffered && (offers.length ? (
+        <details>
+          <summary>Offer only some of its models <span className="mut">{count ? `${count} of ${offers.length} models offered` : `all ${offers.length} offered`}</span></summary>
+          <div className="picks">
+            {offers.map((m) => (
+              <label key={m.id} className="tick"><input type="checkbox" checked={only.includes(m.id)} onChange={(e) => onOnly(e.target.checked ? [...only, m.id] : only.filter((x) => x !== m.id))} />{m.label}</label>
+            ))}
+          </div>
+        </details>
+      ) : <p className="fine">{isReading ? "Reading its models" : `${name} sent no list of models. Check the key and the connection.`}</p>)}
+    </fieldset>
+  );
+}
+
+/** Tries what is in the form now, saved or not. */
+function Test({ name, about, what }: { name: string; about?: string; what: { target: string; [value: string]: string } }) {
+  const [state, setState] = useState<{ busy?: boolean; ok?: boolean; said?: string }>({}), asked = JSON.stringify(what);
+  useEffect(() => setState({}), [asked]); // the answer was about what was there before
+  async function test() {
+    if (state.busy) return;
+    setState({ busy: true });
+    try {
+      const { ok, message, details } = await testSetting(what);
+      setState({ ok, said: details ? `${message} ${details}` : message });
+    } catch {
+      setState({ ok: false, said: "The test did not work. Is EvalBench still running?" });
+    }
+  }
+  return (
+    <>
+      <button type="button" className="btn b-line" aria-disabled={state.busy} onClick={test}>{state.busy ? "Testing" : name}{about && <span className="sr"> {about}</span>}</button>
+      <span className={`tested ${state.ok ? "good" : "bad"}`} role="log">{state.said}</span>
+    </>
+  );
+}
+
+function DeleteAll() {
+  const client = useQueryClient(), runs = useSummaries().data;
+  const [open, setOpen] = useState(false), [state, setState] = useState<{ busy?: boolean; said?: string; problem?: string }>({});
+  async function wipe() {
+    if (state.busy) return;
+    setState({ busy: true });
+    try {
+      await deleteResults();
+      // Run numbers start again, so nothing about an old run may be left to stand in for a new one.
+      client.removeQueries({ type: "inactive" });
+      await client.invalidateQueries();
+      setState({ said: "All results are deleted." });
+    } catch {
+      setState({ problem: "Nothing was deleted. Try it again." });
+    }
+    setOpen(false);
+  }
+  return (
+    <section className="card">
+      <h2>Start again</h2>
+      <p className="lede">Delete every result and begin with an empty list of runs.</p>
+      <div className="acts"><button type="button" className="btn no" onClick={() => { setState({}); setOpen(true); }}>Delete all results</button></div>
+      <p role="status" style={{ marginTop: state.said ? 10 : 0 }}>{state.said}</p>
+      {state.problem && <p className="warn" role="alert" style={{ marginTop: 10 }}>{state.problem}</p>}
+      {open && (
+        <Dialog title="Delete all results?" close="Keep them" onClose={() => setOpen(false)}
+          action={<button type="button" className="btn no" aria-disabled={state.busy} onClick={wipe}>{state.busy ? "Deleting" : "Delete them"}</button>}>
+          <p>This cannot be undone. It deletes:</p>
+          <ul>
+            <li>{runs ? `${runs.length} run${runs.length === 1 ? "" : "s"}` : "Every run"}, with their answers and your corrections</li>
+            <li>Every blind vote and rating from the Arena</li>
+          </ul>
+          <p className="mut">Your models, questions, keys and settings stay.</p>
+        </Dialog>
+      )}
+    </section>
+  );
 }

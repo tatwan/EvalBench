@@ -9,9 +9,10 @@ from dataclasses import dataclass
 from typing import Callable, Literal
 
 Result = Literal["right", "wrong", "unclear", "unchecked"]
-RULE_VERSION = 1
+RULE_VERSION = 3
 
 NEAR_THE_END = 250  # characters
+CLOSE_BY = 400  # characters: how far back the words that turn something around are looked for
 TOLERANCE = 1e-6
 
 
@@ -44,7 +45,7 @@ def _doubtful(word: str) -> bool:
 
 def _doubted(before: str, after: str) -> bool:
     """Whether the words around a choice take it back: "unlikely to be X", "X is wrong", "X? No"."""
-    if any(map(_doubtful, _tokens(_CLAUSE.split(before)[-1]))):
+    if any(map(_doubtful, _tokens(_CLAUSE.split(before[-CLOSE_BY:])[-1]))):
         return True
     following = _tokens(after[:80])
     return bool(following) and (_doubtful(following[0]) or (
@@ -62,13 +63,13 @@ _NUMBER = re.compile(
     rf"|(?P<top>{_DIGITS})/(?P<bottom>{_DIGITS})"
     rf"|(?P<plain>{_DIGITS}))"
 )
-_FRACTION = re.compile(r"\\[dt]?frac\s*\{\s*([^{}]+?)\s*\}\s*\{\s*([^{}]+?)\s*\}")
+_FRACTION = re.compile(r"\\[dt]?frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}")
 
 
 def _plain_maths(text: str) -> str:
     text = text.replace("\u2212", "-").replace("{,}", ",").replace("\\$", "$")
     text = re.sub(r"(?<=\d)\s*(?=\\[dt]?frac)", " ", text)  # 3\frac{1}{2} is 3 1/2
-    text = _FRACTION.sub(r"\1/\2", text)
+    text = _FRACTION.sub(lambda m: f"{m[1].strip()}/{m[2].strip()}", text)
     return re.sub(r"\\[,;:! ]", "", text)
 
 
@@ -106,6 +107,10 @@ def _expected_number(expected: str) -> float | None:
     return None
 
 
+def is_one_number(expected: str) -> bool:
+    return _expected_number(expected) is not None
+
+
 _WORD_VALUES = {word: n for n, word in enumerate(
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
     "eighteen nineteen".split())}
@@ -114,16 +119,28 @@ _WORD_SCALES = {"hundred": 100, "thousand": 1000, "million": 1_000_000}
 _WORD = "|".join([*_WORD_VALUES, *_WORD_SCALES])
 _IN_WORDS = re.compile(rf"\b(?:{_WORD})(?:[\s-]+(?:and[\s-]+)?(?:{_WORD}))*\b", re.I)
 _AND_A_HALF = re.compile(r"\s+and\s+a\s+half\b", re.I)
+# Text can hold thousands of digits in a row. Reading only from the first of them keeps that fast, and an amount
+# with more than 15 is no match for anything.
+_WHOLE = r"(?<!\d)(\d{1,15})"
+_A_NUMBER_AND_A_HALF = re.compile(_WHOLE + _AND_A_HALF.pattern, re.I)
+_TOO_LARGE = 10 ** 15
+_DECIMAL = r"(?<![\d.,])(\d{1,15}(?:\.\d{1,15})?)"
+_SCALED = re.compile(_DECIMAL + r"\s*(hundred|thousand|million|billion|k|m|bn)\b", re.I)  # 2 million, $5k
+_SCALES = {"hundred": 100, "thousand": 1000, "k": 1000, "million": 1_000_000, "m": 1_000_000, "billion": 10 ** 9, "bn": 10 ** 9}
+_PERCENT = re.compile(_DECIMAL + r"\s*(?:\\?%|percent\b|per cent\b)", re.I)
+_SPACED = re.compile(r"(?<![\d.,])(?<!\d )(\d{1,3}(?: \d{3}){1,4})(?!\d|\.\d| \d)")  # 1 000 000
+_VULGAR = re.compile(r"(?:(?<!\d)(\d{1,15}))?\s?([\u00bc\u00bd\u00be])")
+_VULGARS = {"\u00bc": 0.25, "\u00bd": 0.5, "\u00be": 0.75}
 # Hours and minutes, dollars and cents: the large unit, the small one, and how many small ones make a large one.
 _TWO_UNITS = [
-    (re.compile(r"(\d+)\s*(?:hours?|hrs?|h)\b[\s,]*(?:and\s+)?(\d+)\s*(?:minutes?|mins?|m)\b", re.I), 60),
-    (re.compile(r"(\d+)\s*(?:minutes?|mins?)\b[\s,]*(?:and\s+)?(\d+)\s*(?:seconds?|secs?|s)\b", re.I), 60),
-    (re.compile(r"(\d+)\s*dollars?\b[\s,]*(?:and\s+)?(\d+)\s*cents?\b", re.I), 100),
+    (re.compile(_WHOLE + r"\s*(?:hours?|hrs?|h)\b[\s,]*(?:and\s+)?" + _WHOLE + r"\s*(?:minutes?|mins?|m)\b", re.I), 60),
+    (re.compile(_WHOLE + r"\s*(?:minutes?|mins?)\b[\s,]*(?:and\s+)?" + _WHOLE + r"\s*(?:seconds?|secs?|s)\b", re.I), 60),
+    (re.compile(_WHOLE + r"\s*dollars?\b[\s,]*(?:and\s+)?" + _WHOLE + r"\s*cents?\b", re.I), 100),
 ]
 
 
 def _otherwise_written(text: str) -> list[float]:
-    """Amounts not written as one number: "three and a half", "3 hours and 30 minutes"."""
+    """Amounts not written as one plain number: "three and a half", "3 hours and 30 minutes", "2 million", "50%"."""
     found = []
     for m in _IN_WORDS.finditer(text):
         total = part = 0
@@ -134,12 +151,23 @@ def _otherwise_written(text: str) -> list[float]:
                 total, part = total + (part or 1) * _WORD_SCALES[word], 0
             else:
                 part += _WORD_VALUES[word]
-        found.append(total + part + (0.5 if _AND_A_HALF.match(text, m.end()) else 0))
-    found += [int(m[1]) + 0.5 for m in re.finditer(rf"(\d+){_AND_A_HALF.pattern}", text, re.I)]
+            if total + part > _TOO_LARGE:
+                break
+        else:
+            found.append(total + part + (0.5 if _AND_A_HALF.match(text, m.end()) else 0))
+    found += [int(m[1]) + 0.5 for m in _A_NUMBER_AND_A_HALF.finditer(text)]
+    found += [float(m[1]) * _SCALES[m[2].lower()] for m in _SCALED.finditer(text)]
+    found += [float(m[1]) / 100 for m in _PERCENT.finditer(text)]
+    found += [float(m[1].replace(" ", "")) for m in _SPACED.finditer(text)]
+    found += [int(m[1] or 0) + _VULGARS[m[2]] for m in _VULGAR.finditer(text)]
     for pattern, small in _TWO_UNITS:
         for m in pattern.finditer(text):
             found += [int(m[1]) + int(m[2]) / small, int(m[1]) * small + int(m[2])]
     return found
+
+
+# "Answer: 20 (that is 2 + 18)". Not "The answer is 3 * 6 = 18", which is still working it out.
+_STATED_NUMBER = re.compile(rf"[\s$*_(\\]*((?:-)?(?:{_DIGITS})(?!/))(?![\d.,]*\d)(?!\s*(?:[-+*/=x\u00d7\u00f7\u2013^%]|\\|(?:plus|minus|times|divided)\b)(?!\*))")
 
 
 def check_number(answer: str, expected: str) -> Check:
@@ -161,6 +189,9 @@ def check_number(answer: str, expected: str) -> Check:
     if _same(value, target):
         if _doubted(text[:position], text[position + len(written):]):
             return Check("unclear", "The final number is the expected one, but the text may be turning it down.", written)
+        said = _STATED_NUMBER.match(_final_statement(text))
+        if said and not _same(_numbers(said[1])[0][0], target):
+            return Check("unclear", "It states another number as its answer, and ends with the expected one.", said[1])
         return Check("right", "The final number is the expected one.", written)
     if any(_same(v, target) and pos >= len(text) - NEAR_THE_END for v, _, pos in numbers):
         return Check("unclear", "The expected number is near the end, but it is not the final number.", written)
@@ -222,6 +253,11 @@ def _one_of_two(words: list[str], start: int, target: list[str]) -> bool:
                for other in others)
 
 
+def _compared(words: list[str], start: int, target: list[str]) -> bool:
+    before, after = words[max(0, start - 2):start], words[start + len(target):]
+    return before[-1:] in (["than"], ["unlike"], ["versus"], ["vs"]) or before in (["next", "to"], ["compared", "to"], ["compared", "with"]) or after == ["before"]
+
+
 _EITHER = re.compile(r"([^,:?\n]+?)\s+or\s+([^,?\n]+?)\?")  # "Who was open, Tom or Jim?"
 
 
@@ -236,7 +272,7 @@ def check_fact(answer: str, expected: str, question: str = "") -> Check:
     whole = _tokens(answer)
     if whole == target:
         return Check("right", "The answer is the expected one.", answer.strip())
-    for either in _EITHER.findall(question):
+    for either in _EITHER.findall(question[-CLOSE_BY:]):
         if all(_places(_tokens(side), whole) for side in either):
             return Check("unclear", "The answer names both of the choices in the question.", answer.strip()[:200])
 
@@ -244,6 +280,10 @@ def check_fact(answer: str, expected: str, question: str = "") -> Check:
     hits = [(text, _tokens(text)) for text in sentences[:1] + sentences[-1:] if _places(target, _tokens(text))]
     if not hits:
         return Check("unclear", "The expected answer is not there word for word. It may be worded differently.")
+    # "Larger than Canberra" says what something else is, so another sentence has to claim it.
+    hits = [(text, words) for text, words in hits if not all(_compared(words, p, target) for p in _places(target, words))]
+    if not hits:
+        return Check("unclear", "The expected answer is only something else that is being compared.")
     for text, words in hits:
         around = [w for i, w in enumerate(words) if not any(p <= i < p + len(target) for p in _places(target, words))]
         if (text.rstrip(" *_\"')").endswith("?") or any(_doubtful(w) or w in _CONTRASTS for w in around)
@@ -359,10 +399,20 @@ _LETTER_AFTER_VERB = re.compile(r"\b(?:is|eliminate|exclude|reject|choose|pick|s
 _LETTER_PAIR = re.compile(  # "A or B", "B/C"
     r"(?<![\w'\u2019])([A-E])[)*_]*\s*(?:/|,|&|\bor\b|\band\b)\s*(?:(?:option|choice)\s+)?[*_(]*([A-E])(?!['\u2019\w])")
 _OPTION = re.compile(r"^\s*\(?([A-E])[).:]\s*(.+?)\s*$", re.M)
+_BOXED = re.compile(r"\\boxed\s*\{((?:[^{}]|\{[^{}]*\})*)\}")
+_BOX_STYLING = re.compile(r"\\(?:text|math)[a-z]*|[\s${}()\[\]]")
+
+
+def _open_boxes(text: str) -> str:
+    """\\boxed{\\text{B}} is (B). A box with anything but one letter is left as it is."""
+    def opened(box: re.Match) -> str:
+        inside = _BOX_STYLING.sub("", box[1])
+        return f"({inside})" if re.fullmatch("[A-Ea-e]", inside) else box[0]
+    return _BOXED.sub(opened, text)
 
 
 def check_choice(answer: str, expected: str, question: str) -> Check:
-    return _with_final_say(lambda text: _choice_in(text, expected, question), answer)
+    return _with_final_say(lambda text: _choice_in(text, expected, question), _open_boxes(answer))
 
 
 def _choice_in(answer: str, expected: str, question: str) -> Check:

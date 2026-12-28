@@ -4,6 +4,7 @@ from typing import Any, NamedTuple, Optional, Tuple
 from sqlalchemy.orm import Session
 from backend.models import Setting
 from backend.security import decrypt_value, is_sensitive
+from backend.services.ollama import get_ollama_base
 from backend.services.provider_chat import send_chat
 
 JUDGE_ROOM = 4096  # tokens, so a judge that always thinks still reaches its score
@@ -90,6 +91,9 @@ FALSEY_SETTING_VALUES = {"", "0", "false", "no", "off"}
 def _provider_for_model(model_name: str | None) -> tuple[str | None, str | None]:
     if not model_name:
         return None, None
+    # Ollama gives every model a tag, as in gpt-oss:20b. Companies do not, so their names cannot take a local one.
+    if ":" in model_name:
+        return "ollama", model_name
     if model_name.startswith("groq-"):
         return "groq", model_name.removeprefix("groq-")
     if model_name.startswith(("gpt-", "o1", "o3", "o4", "chatgpt-", "text-embedding-")):
@@ -138,8 +142,8 @@ def get_model_client(db: Session, model_name: str | None) -> Tuple[Optional[Any]
     if not provider or not invocation_model:
         return None, None, None, "Model provider could not be determined."
 
-    base_url = settings.get("ollama_host", "http://localhost:11434") + "/v1"
-    api_key = settings.get("openai_api_key", "ollama")
+    base_url = get_ollama_base() + "/v1"
+    api_key = "ollama"  # it needs none, and must never get the key of a company
 
     if provider == "openai":
         base_url = "https://api.openai.com/v1"
@@ -158,14 +162,14 @@ def get_model_client(db: Session, model_name: str | None) -> Tuple[Optional[Any]
         try:
             import anthropic
         except ImportError:
-            return None, invocation_model, None, "Anthropic SDK is not installed. Install dependencies before using Claude models."
+            return None, invocation_model, None, "The Python package “anthropic” is not installed, and Claude models need it."
         anthropic_client = anthropic.Anthropic(api_key=api_key)
         return None, invocation_model, anthropic_client, None
 
     try:
         from openai import OpenAI
     except ImportError:
-        return None, invocation_model, None, "OpenAI-compatible SDK is not installed. Install dependencies before using cloud models."
+        return None, invocation_model, None, "The Python package “openai” is not installed, and cloud models need it."
 
     client = OpenAI(base_url=base_url, api_key=api_key)
     return client, invocation_model, None, None
@@ -242,6 +246,12 @@ def evaluate_with_llm(
     prompt = PROMPTS.get(criterion, PROMPTS["coherence"]).format(
         input=input_text, output=output_text, context=context_text, expected=expected_text)
     return ask_judge(client, anthropic_client, model, prompt)
+
+
+def has_key(db: Session, model_name: str) -> bool:
+    """Whether a cloud model can be asked: its provider has a key in Settings."""
+    provider, _ = _provider_for_model(model_name)
+    return provider != "ollama" and bool(_decrypted_settings(db).get(f"{provider}_api_key", "").strip())
 
 
 async def async_generate_model_output(db: Session, model_name: str, prompt: str) -> dict:

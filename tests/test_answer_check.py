@@ -1,3 +1,4 @@
+import time
 import json
 from pathlib import Path
 
@@ -65,6 +66,16 @@ def test_choice(answer, result):
     ("A) or B)? The answer is a matter of opinion.", "unclear"),
 ])
 def test_a_clearly_stated_final_choice_decides(answer, result):
+    assert check_choice(answer, "B", Q).result == result
+
+
+@pytest.mark.parametrize("answer,result", [
+    (r"\boxed{B}", "right"), (r"The answer is $\boxed{\text{B}}$.", "right"), (r"\boxed{\mathbf{A}}", "wrong"),
+    (r"\boxed{A} or \boxed{B}", "unclear"), (r"It is not \boxed{B}", "unclear"), (r"\boxed{42}", "unclear"),
+    # beyond the plan
+    (r"\boxed{(B)}", "right"), (r"$$\boxed{ \textbf{(B)} }$$", "right"), (r"\boxed{B", "unclear"),
+])
+def test_boxed_choice(answer, result):
     assert check_choice(answer, "B", Q).result == result
 
 
@@ -244,3 +255,74 @@ def test_a_number_that_needs_a_person_is_unclear(answer, expected):
 ])
 def test_other_numbers_are_still_decided(answer, expected, result):
     assert check_number(answer, expected).result == result
+
+
+# ── Text no person would write ────────────────────────────
+
+@pytest.mark.parametrize("text", [
+    "hundred " * 200, "9" * 400 + " and a half", "9" * 5000 + " hours 5 minutes", "5 hours " + "9" * 5000 + " minutes",
+    "9" * 5000 + " dollars and 5 cents", "million " * 200, "9" * 400 + "/" + "9" * 400, "9" * 400 + " 1/2", "1/0", "hundred " * 200 + "and a half"])
+def test_an_amount_too_large_to_read_is_no_match(text):
+    assert check_number(text, "7").result == "wrong"
+    assert check_number(text + ". The answer is 7", "7").result == "right"
+
+
+HARD_TO_READ = {
+    "digits": "9" * 30_000, "digits then a word": "9" * 30_000 + " apples", "digits with commas": "123,456," * 4_000,
+    "digits with points": "1.2." * 8_000, "spaces after a digit": "5" + " " * 30_000 + "x", "number words": "hundred " * 4_000,
+    "teens": "sixteen " * 4_000 + "sixteenx", "spaces in a fraction": "\\frac{" + " " * 30_000, "open fractions": "\\frac{1}" * 4_000,
+    "hours": "5 hours " * 4_000, "minuses": "-" * 30_000, "answers": "answer " * 4_000, "line ends": "\n" * 30_000 + "x"}
+
+
+@pytest.mark.parametrize("kind", HARD_TO_READ)
+def test_reading_a_number_stays_fast(kind):
+    """It runs between two questions, on the loop that also serves the pages."""
+    started = time.perf_counter()
+    check_number(HARD_TO_READ[kind], "5")
+    assert time.perf_counter() - started < 1
+
+
+# ── Found by the review of Stage 2 ────────────────────────
+
+@pytest.mark.parametrize("answer,expected", [
+    ("Sydney is the capital of Australia. It is larger than Canberra.", "Canberra"),
+    ("Mars is the largest planet, larger than Jupiter.", "Jupiter"),
+    ("The warranty is 3 years. It was 2 years before.", "2 years"),
+])
+def test_an_expected_answer_that_is_only_compared_with_is_unclear(answer, expected):
+    assert check_fact(answer, expected).result == "unclear"
+
+
+@pytest.mark.parametrize("answer,expected", [
+    ("The capital is Canberra. Sydney is larger than Canberra.", "Canberra"),
+    ("James Buchanan was president before Lincoln.", "James Buchanan"),
+    ("Canberra is smaller than Sydney.", "Canberra"),
+])
+def test_a_clear_claim_stays_right_beside_a_comparison(answer, expected):
+    assert check_fact(answer, expected).result == "right"
+
+
+@pytest.mark.parametrize("answer,result", [
+    ("**Answer: 20** (that is 2 + 18)", "unclear"), ("The final answer is 20, which is 2 more than 18.", "unclear"),
+    ("The answer is 3 * 6 = 18", "right"), ("The answer is $18.", "right"), ("Answer: **18**", "right"), ("Answer: 12 + 6 = **18**", "right"),
+])
+def test_a_stated_final_number_that_differs_is_unclear(answer, result):
+    assert check_number(answer, "18").result == result
+
+
+@pytest.mark.parametrize("answer,expected", [
+    ("The company earned 2 million dollars.", "2000000"), ("It is 1.5 million.", "1500000"), ("She paid $5k.", "5000"),
+    ("The total is 1 000 000.", "1000000"), ("The chance is 50%.", "0.5"), ("It is \u00bd.", "0.5"), ("It takes 2\u00bd hours.", "2.5"),
+])
+def test_an_amount_written_another_way_is_unclear_not_wrong(answer, expected):
+    assert check_number(answer, expected).result == "unclear"
+
+
+def test_long_texts_do_not_hold_up_the_app():
+    began = time.perf_counter()
+    check_fact("A or B.", "Tom", "who was it " + "tom or jim " * 2000)
+    check_fact("w" * 20_000, "Tom", "w" * 20_000)
+    check_choice("A or B, " * 2500, "B", "Q?\nA. one\nB. two")
+    check_number("1 000 " * 5000 + "5" * 5000 + "%", "7")
+    assert time.perf_counter() - began < 1.5
+

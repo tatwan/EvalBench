@@ -1,397 +1,177 @@
-import { useArenaMatchup, useArenaVote } from "@/hooks/use-arena";
-import { useModels } from "@/hooks/use-models";
-import { Card } from "@/components/ui/Card";
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { MarkdownContent } from "@/components/ui/MarkdownContent";
-import { Swords, RefreshCw, Trophy, Skull, ThumbsUp, Scale, Pencil, Play } from "lucide-react";
-import { clsx } from "clsx";
-import { useMemo, useState } from "react";
-import { useLocation } from "wouter";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "wouter";
+import { Alert } from "@/components/pick/Alert";
+import { OllamaOff } from "@/components/pick/Ollama";
+import { Markdown } from "@/components/pick/Markdown";
+import { MODELS, useOllamaOff } from "@/hooks/use-library";
+import { ApiError, getArenaModels, getPair, vote, type Pair, type Winner } from "@/lib/api";
+import { shortName } from "@/lib/verdict-words";
 
+export const RANKING = ["arena", "ranking"];
+type State = { at: "setup" | "asking" } | { at: "voting" | "failed"; pair: Pair } | { at: "voted"; pair: Pair; winner: Winner };
+
+/** Two models, one question, and no names until you have chosen. */
 export default function Arena() {
-  const [customPrompt, setCustomPrompt] = useState("");
-  const [submittedPrompt, setSubmittedPrompt] = useState<string | undefined>(undefined);
-  const [selectionMode, setSelectionMode] = useState<"random" | "manual">("random");
-  const [manualModelAId, setManualModelAId] = useState<string>("");
-  const [manualModelBId, setManualModelBId] = useState<string>("");
-  const [hasStarted, setHasStarted] = useState(false);
-  const { data: models = [] } = useModels();
-  const manualArenaReady = selectionMode === "random" || (!!manualModelAId && !!manualModelBId && manualModelAId !== manualModelBId);
-  const { data: matchup, isLoading, refetch, isRefetching } = useArenaMatchup(
-    submittedPrompt,
-    hasStarted && manualArenaReady,
-    selectionMode === "manual" ? Number(manualModelAId || 0) : null,
-    selectionMode === "manual" ? Number(manualModelBId || 0) : null,
-  );
-  const voteMutation = useArenaVote();
-  const [votedFor, setVotedFor] = useState<"model_a" | "model_b" | "tie" | null>(null);
-  const [revealedWinner, setRevealedWinner] = useState<"model_a" | "model_b" | "tie" | null>(null);
-  const [, navigate] = useLocation();
-  const arenaModels = useMemo(
-    () => (models as any[]).filter((model) => model.isInstalled !== false && !model.name.toLowerCase().includes("embed")),
-    [models],
-  );
+  const client = useQueryClient(), models = useQuery({ queryKey: ["arena", "models"], queryFn: getArenaModels, staleTime: 0 });
+  const isOff = useOllamaOff();
+  const [question, setQuestion] = useState(""), [choosing, setChoosing] = useState(false), [ids, setIds] = useState<[number, number]>([0, 0]);
+  const [state, setState] = useState<State>({ at: "setup" }), [problem, setProblem] = useState(""), [saving, setSaving] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null), asking = useRef<AbortController>();
+  useEffect(() => () => asking.current?.abort(), []);
+  const at = state.at;
+  useEffect(() => { if (at !== "setup") heading.current?.focus(); }, [at]);
 
-  const handleNewBattle = () => {
-    if (!manualArenaReady) return;
-    setSubmittedPrompt(customPrompt.trim() || undefined);
-    setVotedFor(null);
-    setRevealedWinner(null);
-    if (!hasStarted) {
-      setHasStarted(true);
-      return;
+  const list = [...models.data ?? []].sort((a, b) => a.name.localeCompare(b.name)), ready = !choosing || (ids[0] > 0 && ids[1] > 0 && ids[0] !== ids[1]);
+
+  async function begin(e?: FormEvent) {
+    e?.preventDefault();
+    if (!ready) return setProblem("Choose two different models.");
+    setProblem("");
+    const stop = asking.current = new AbortController();
+    setState({ at: "asking" });
+    try {
+      const pair = await getPair(question, choosing ? ids : null, stop.signal);
+      setState({ at: pair.problemA || pair.problemB ? "failed" : "voting", pair });
+    } catch (error) {
+      if (stop.signal.aborted) return;
+      setState({ at: "setup" });
+      setProblem((error instanceof ApiError && error.detail) || "EvalBench got no answers. Try it again.");
     }
-    refetch();
-  };
-
-  const handleVote = (winner: "model_a" | "model_b" | "tie") => {
-    if (!matchup) return;
-    setVotedFor(winner);
-    voteMutation.mutate(
-      {
-        modelAId: matchup.modelA.id,
-        modelBId: matchup.modelB.id,
-        prompt: matchup.prompt,
-        winner,
-      },
-      {
-        onSuccess: () => setRevealedWinner(winner),
-        onSettled: () => setVotedFor(null),
-      }
-    );
-  };
-
-  if (isLoading || isRefetching) {
-    return (
-      <div className="flex flex-col items-center justify-center h-[70vh] space-y-4">
-        <Swords className="w-12 h-12 text-violet-600 animate-bounce" />
-        <h2 className="text-lg font-bold text-muted-foreground">Preparing next battle...</h2>
-      </div>
-    );
   }
-
-  if (!hasStarted) {
-    return (
-      <div className="space-y-6 max-w-3xl mx-auto">
-        <div className="flex items-start justify-between">
-          <div>
-            <h1 className="text-2xl font-extrabold flex items-center gap-2">
-              <Swords className="w-5 h-5 text-violet-600" />
-              Arena
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              Blind pairwise evaluation. Nothing runs until you start a battle.
-            </p>
-          </div>
-          <Button variant="outline" onClick={() => navigate("/leaderboard")} className="gap-2">
-            <Trophy className="w-4 h-4 text-amber-500" /> Leaderboard
-          </Button>
-        </div>
-
-          <div className="rounded-2xl border border-violet-200 bg-violet-50 p-6 space-y-4">
-          <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-violet-600">Opt-In Arena</div>
-          <h2 className="text-xl font-bold text-violet-950">Start a blind head-to-head battle when you're ready</h2>
-          <p className="text-sm text-violet-900/80">
-            EvalBench will fetch two model responses for a random matchup or for the exact pair you choose below.
-            No generations begin until you explicitly start.
-          </p>
-          <div className="grid gap-3 md:grid-cols-3">
-            <Button
-              type="button"
-              variant={selectionMode === "random" ? "default" : "outline"}
-              onClick={() => setSelectionMode("random")}
-            >
-              Random Matchup
-            </Button>
-            <Button
-              type="button"
-              variant={selectionMode === "manual" ? "default" : "outline"}
-              onClick={() => setSelectionMode("manual")}
-            >
-              Manual Matchup
-            </Button>
-          </div>
-          {selectionMode === "manual" ? (
-            <div className="grid gap-3 md:grid-cols-2">
-              <div>
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-violet-700 mb-1">Model A</div>
-                <Select value={manualModelAId} onValueChange={setManualModelAId}>
-                  <SelectTrigger className="bg-white">
-                    <SelectValue placeholder="Choose Model A" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectLabel>Local Models</SelectLabel>
-                      {arenaModels.map((model: any) => (
-                        <SelectItem key={model.id} value={String(model.id)}>
-                          {model.name}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-violet-700 mb-1">Model B</div>
-                <Select value={manualModelBId} onValueChange={setManualModelBId}>
-                  <SelectTrigger className="bg-white">
-                    <SelectValue placeholder="Choose Model B" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectLabel>Local Models</SelectLabel>
-                      {arenaModels.map((model: any) => (
-                        <SelectItem key={model.id} value={String(model.id)} disabled={String(model.id) === manualModelAId}>
-                          {model.name}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          ) : null}
-          <div className="flex gap-2 items-center">
-            <Pencil className="w-4 h-4 text-muted-foreground shrink-0" />
-            <Input
-              value={customPrompt}
-              onChange={e => setCustomPrompt(e.target.value)}
-              onKeyDown={e => e.key === "Enter" && handleNewBattle()}
-              placeholder="Type a custom prompt, or leave blank for a random one…"
-              className="bg-white text-sm"
-            />
-            <Button onClick={handleNewBattle} className="shrink-0 gap-2" disabled={!manualArenaReady}>
-              <Play className="w-4 h-4" />
-              Start Battle
-            </Button>
-          </div>
-          {selectionMode === "manual" && !manualArenaReady ? (
-            <p className="text-xs text-violet-800/80">
-              Pick two distinct non-embedding models to start a targeted battle.
-            </p>
-          ) : null}
-        </div>
-      </div>
-    );
+  function cancel() {
+    asking.current?.abort();
+    setState({ at: "setup" });
   }
-
-  if (!matchup) {
-    return (
-      <div className="flex flex-col items-center justify-center h-[60vh] text-center max-w-md mx-auto space-y-6">
-        <div className="w-20 h-20 bg-muted rounded-full flex items-center justify-center border border-border">
-          <Skull className="w-10 h-10 text-muted-foreground" />
-        </div>
-        <h2 className="text-xl font-bold">Not Enough Contenders</h2>
-        <p className="text-muted-foreground">
-          The arena requires at least two discovered models to begin pairwise evaluation.
-        </p>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setHasStarted(false)}>Back</Button>
-          <Button onClick={() => navigate("/models")}>Discover Models</Button>
-        </div>
-      </div>
-    );
+  async function choose(pair: Pair, winner: Winner) {
+    if (saving) return;
+    setSaving(true);
+    setProblem("");
+    try {
+      await vote(pair, winner);
+      client.invalidateQueries({ queryKey: RANKING });
+      client.invalidateQueries({ queryKey: MODELS });
+      setState({ at: "voted", pair, winner });
+    } catch {
+      setProblem("Your vote was not saved. Try it again.");
+    }
+    setSaving(false);
   }
+  const change = <button type="button" className="btn b-line" onClick={() => { setState({ at: "setup" }); setProblem(""); }}>Change the question or models</button>;
+  const next = <button type="button" className="btn b-brand" onClick={() => begin()}>Another pair</button>;
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold flex items-center gap-2">
-            <Swords className="w-5 h-5 text-violet-600" />
-            Arena
-          </h1>
-          <p className="text-sm text-muted-foreground">Blind pairwise evaluation - Vote on responses - Builds ELO ratings</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => navigate("/leaderboard")} className="gap-2">
-            <Trophy className="w-4 h-4 text-amber-500" /> Leaderboard
-          </Button>
-          <Button variant="outline" size="icon" onClick={handleNewBattle}>
-            <RefreshCw className="w-4 h-4" />
-          </Button>
-        </div>
+    <div className="page">
+      <div className="top">
+        <div><h1 className="t1" tabIndex={-1}>Arena</h1><p className="lede">Two models answer the same question. You choose the better answer before you see who wrote it.</p></div>
+        <Link className="btn b-line" href="/arena/leaderboard">See the ranking</Link>
       </div>
 
-      <div className="rounded-xl border border-violet-200 bg-violet-50 p-4">
-        <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-violet-600 mb-2">Prompt</div>
-        <p className="text-sm text-violet-900/80 italic leading-relaxed">"{matchup.prompt}"</p>
-        <div className="flex gap-2 mt-3 flex-wrap">
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white text-violet-700 border border-violet-200">
-            Arena Round
-          </span>
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white text-violet-700 border border-violet-200">
-            Vote to reveal models
-          </span>
-        </div>
-      </div>
-
-      {/* Custom prompt input */}
-      <div className="space-y-3">
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant={selectionMode === "random" ? "default" : "outline"}
-            onClick={() => setSelectionMode("random")}
-          >
-            Random Matchup
-          </Button>
-          <Button
-            type="button"
-            variant={selectionMode === "manual" ? "default" : "outline"}
-            onClick={() => setSelectionMode("manual")}
-          >
-            Manual Matchup
-          </Button>
-        </div>
-        {selectionMode === "manual" ? (
-          <div className="grid gap-3 md:grid-cols-2">
-            <Select value={manualModelAId} onValueChange={setManualModelAId}>
-              <SelectTrigger className="bg-muted text-sm">
-                <SelectValue placeholder="Choose Model A" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectLabel>Local Models</SelectLabel>
-                  {arenaModels.map((model: any) => (
-                    <SelectItem key={model.id} value={String(model.id)}>
-                      {model.name}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <Select value={manualModelBId} onValueChange={setManualModelBId}>
-              <SelectTrigger className="bg-muted text-sm">
-                <SelectValue placeholder="Choose Model B" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectLabel>Local Models</SelectLabel>
-                  {arenaModels.map((model: any) => (
-                    <SelectItem key={model.id} value={String(model.id)} disabled={String(model.id) === manualModelAId}>
-                      {model.name}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </div>
-        ) : null}
-        <div className="flex gap-2 items-center">
-        <Pencil className="w-4 h-4 text-muted-foreground shrink-0" />
-        <Input
-          value={customPrompt}
-          onChange={e => setCustomPrompt(e.target.value)}
-          onKeyDown={e => e.key === "Enter" && handleNewBattle()}
-          placeholder="Type a custom prompt, or leave blank for a random one…"
-          className="bg-muted text-sm"
-        />
-        <Button size="sm" variant="outline" onClick={handleNewBattle} className="shrink-0" disabled={!manualArenaReady}>
-          New Battle
-        </Button>
-      </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_48px_1fr] gap-4">
-        <Card className="p-0 overflow-hidden border-border">
-          <div className="p-4 border-b border-border flex items-center gap-2">
-            <div className="h-8 w-8 rounded-lg bg-blue-600 text-white flex items-center justify-center text-sm font-bold">A</div>
-            <div>
-              <div className="text-sm font-semibold">Model A</div>
-              <div className="text-xs text-muted-foreground">{revealedWinner ? matchup.modelA.name : "Hidden until you vote"}</div>
+      {at === "setup" && isOff && <OllamaOff />}
+      {at === "setup" && (models.data && list.length < 2 ? !isOff && (
+        <section className="card">
+          <h2>Not enough models</h2>
+          <p className="lede">A blind vote needs two models that write answers. {list.length ? "There is only one." : "There are none now."}</p>
+          <div className="acts"><Link className="btn b-brand" href="/models">See your models</Link></div>
+        </section>
+      ) : (
+        <form className="card" onSubmit={begin}>
+          <label className="l" htmlFor="question">Your question</label>
+          <input id="question" className="field" value={question} maxLength={2000} placeholder="Leave it empty, and EvalBench asks one of its own" onChange={(e) => setQuestion(e.target.value)} />
+          <fieldset style={{ marginTop: 18 }}>
+            <legend className="ask">Which models?</legend>
+            <div className="seg2">
+              <label><input type="radio" name="pair" checked={!choosing} onChange={() => setChoosing(false)} />Any two</label>
+              <label><input type="radio" name="pair" checked={choosing} onChange={() => setChoosing(true)} />Two that I choose</label>
             </div>
-          </div>
-          <div className="p-5 text-sm leading-relaxed text-foreground max-h-[420px] overflow-y-auto">
-            <MarkdownContent content={matchup.outputA} className="space-y-3" />
-          </div>
-        </Card>
-
-        <div className="hidden lg:flex items-center justify-center">
-          <div className="h-full w-10 bg-muted border border-border rounded-full flex items-center justify-center text-xs font-bold text-muted-foreground">
-            VS
-          </div>
-        </div>
-
-        <Card className="p-0 overflow-hidden border-border">
-          <div className="p-4 border-b border-border flex items-center gap-2">
-            <div className="h-8 w-8 rounded-lg bg-rose-600 text-white flex items-center justify-center text-sm font-bold">B</div>
-            <div>
-              <div className="text-sm font-semibold">Model B</div>
-              <div className="text-xs text-muted-foreground">{revealedWinner ? matchup.modelB.name : "Hidden until you vote"}</div>
+          </fieldset>
+          {choosing && (
+            <div className="versus" style={{ marginTop: 16 }}>
+              {(["First model", "Second model"] as const).map((name, i) => (
+                <label key={name} className="l">{name}
+                  <select className="field" value={ids[i]} onChange={(e) => setIds(i ? [ids[0], Number(e.target.value)] : [Number(e.target.value), ids[1]])}>
+                    <option value={0}>Choose a model</option>
+                    {list.map((m) => <option key={m.id} value={m.id} disabled={m.id === ids[1 - i]}>{shortName(m.name)}{m.family === "cloud" ? " (cloud, may cost money)" : ""}</option>)}
+                  </select>
+                </label>
+              ))}
             </div>
-          </div>
-          <div className="p-5 text-sm leading-relaxed text-foreground max-h-[420px] overflow-y-auto">
-            <MarkdownContent content={matchup.outputB} className="space-y-3" />
-          </div>
-        </Card>
-      </div>
+          )}
+          {!choosing && list.some((m) => m.family === "cloud") && <p className="fine" style={{ marginTop: 12 }}>One of the two can be a cloud model. That sends it the question and may cost money.</p>}
+          <div className="acts"><button className="btn b-brand">Get two answers</button></div>
+          <p className="warn" role="alert" style={{ marginTop: 10 }}>{problem}</p>
+        </form>
+      ))}
 
-      {revealedWinner && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div>
-            <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-700 mb-1">Match Revealed</div>
-            <div className="text-sm font-semibold text-emerald-900">
-              {revealedWinner === "tie"
-                ? "You recorded this round as a tie."
-                : revealedWinner === "model_a"
-                  ? `You picked ${matchup.modelA.name} over ${matchup.modelB.name}.`
-                  : `You picked ${matchup.modelB.name} over ${matchup.modelA.name}.`}
-            </div>
-            <div className="text-xs text-emerald-800/80 mt-1">
-              Start the next battle when you want another blind comparison.
-            </div>
-          </div>
-          <Button onClick={handleNewBattle} className="gap-2 shrink-0">
-            <RefreshCw className="w-4 h-4" />
-            Next Battle
-          </Button>
-        </div>
+      {at === "asking" && (
+        <section className="card" aria-busy="true">
+          <h2 ref={heading} tabIndex={-1}>Two models are answering</h2>
+          <p className="lede">This can take a minute. Nothing is saved until you vote.</p>
+          <div className="acts"><button type="button" className="btn b-line" onClick={cancel}>Stop waiting</button></div>
+        </section>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <button
-          className={clsx(
-            "rounded-xl border-2 px-4 py-4 text-sm font-bold flex flex-col items-center gap-1 transition-all",
-            votedFor || revealedWinner ? "opacity-50 cursor-not-allowed" : "hover:-translate-y-0.5 hover:shadow-md",
-            "bg-blue-50 border-blue-200 text-blue-700"
+      {"pair" in state && (
+        <>
+          <section className="card">
+            <p className="ot" style={{ marginTop: 0 }}>The question</p>
+            <p className="big-q">{state.pair.prompt}</p>
+          </section>
+          {state.at === "failed" ? <Failed pair={state.pair} heading={heading} actions={<>{next}{change}</>} /> : (
+            <>
+              <div className="duel">
+                {(["A", "B"] as const).map((side) => {
+                  const won = state.at === "voted" && state.winner === (side === "A" ? "model_a" : "model_b"), model = side === "A" ? state.pair.modelA : state.pair.modelB;
+                  return (
+                    <section key={side} className={`card${won ? " won" : ""}`} aria-label={`Answer ${side}`}>
+                      <h3>{side}{state.at === "voted" && <>: <span className="mono">{shortName(model.name)}</span></>}</h3>
+                      <div className="out said-by" tabIndex={0} role="region" aria-label={`Words of ${side}`}><Markdown text={side === "A" ? state.pair.outputA : state.pair.outputB} /></div>
+                    </section>
+                  );
+                })}
+              </div>
+              <section className="card">
+                {state.at === "voting" ? (
+                  <>
+                    <h2 ref={heading} tabIndex={-1}>Which answer is better?</h2>
+                    <div className="votes">
+                      {([["model_a", "A is better"], ["model_b", "B is better"], ["tie", "Neither"]] as const).map(([winner, words]) => (
+                        <button key={winner} type="button" className={`btn ${winner === "tie" ? "b-line" : "b-brand"}`} aria-disabled={saving} onClick={() => choose(state.pair, winner)}>{words}</button>
+                      ))}
+                    </div>
+                    <p className="warn" role="alert" style={{ marginTop: 10 }}>{problem}</p>
+                  </>
+                ) : (
+                  <>
+                    <h2 ref={heading} tabIndex={-1}>{state.at === "voted" && chosenWords(state)}</h2>
+                    <p className="lede">Your vote counts in the ranking. It never changes your pick for a task.</p>
+                    <div className="acts">{next}{change}</div>
+                  </>
+                )}
+              </section>
+            </>
           )}
-          onClick={() => handleVote("model_a")}
-          disabled={!!votedFor || !!revealedWinner}
-        >
-          <ThumbsUp className="w-5 h-5" />
-          A is Better
-          <span className="text-[11px] font-medium opacity-70">More precise & structured</span>
-        </button>
-        <button
-          className={clsx(
-            "rounded-xl border-2 px-4 py-4 text-sm font-bold flex flex-col items-center gap-1 transition-all",
-            votedFor || revealedWinner ? "opacity-50 cursor-not-allowed" : "hover:-translate-y-0.5 hover:shadow-md",
-            "bg-muted border-border text-muted-foreground"
-          )}
-          onClick={() => handleVote("tie")}
-          disabled={!!votedFor || !!revealedWinner}
-        >
-          <Scale className="w-5 h-5" />
-          Tie
-          <span className="text-[11px] font-medium opacity-70">Both feel equal</span>
-        </button>
-        <button
-          className={clsx(
-            "rounded-xl border-2 px-4 py-4 text-sm font-bold flex flex-col items-center gap-1 transition-all",
-            votedFor || revealedWinner ? "opacity-50 cursor-not-allowed" : "hover:-translate-y-0.5 hover:shadow-md",
-            "bg-rose-50 border-rose-200 text-rose-700"
-          )}
-          onClick={() => handleVote("model_b")}
-          disabled={!!votedFor || !!revealedWinner}
-        >
-          <ThumbsUp className="w-5 h-5" />
-          B is Better
-          <span className="text-[11px] font-medium opacity-70">More intuitive & memorable</span>
-        </button>
-      </div>
+        </>
+      )}
     </div>
+  );
+}
+
+function chosenWords({ pair, winner }: { pair: Pair; winner: Winner }) {
+  const a = <span className="mono">{shortName(pair.modelA.name)}</span>, b = <span className="mono">{shortName(pair.modelB.name)}</span>;
+  if (winner === "tie") return <>You chose neither {a} nor {b}</>;
+  return winner === "model_a" ? <>You chose {a} over {b}</> : <>You chose {b} over {a}</>;
+}
+
+/** No vote is asked for, so the names can be told. */
+function Failed({ pair, heading, actions }: { pair: Pair; heading: React.RefObject<HTMLHeadingElement>; actions: React.ReactNode }) {
+  const names = [pair.problemA && pair.modelA, pair.problemB && pair.modelB].filter((m) => !!m).map((m) => shortName((m as Pair["modelA"]).name));
+  return (
+    <section className="card">
+      <h2 ref={heading} tabIndex={-1}>No vote this time</h2>
+      <div style={{ marginTop: 12 }}><Alert>{names.join(" and ")} did not answer, so there is nothing to vote on.</Alert></div>
+      <p className="mut" style={{ marginTop: 10, overflowWrap: "anywhere" }}>{pair.problemA ?? pair.problemB}</p>
+      <div className="acts">{actions}</div>
+    </section>
   );
 }

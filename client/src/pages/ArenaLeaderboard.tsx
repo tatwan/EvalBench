@@ -1,84 +1,42 @@
-import { useArenaLeaderboard } from "@/hooks/use-arena";
-import { Card } from "@/components/ui/Card";
-import { Badge } from "@/components/ui/Badge";
-import { Trophy, Medal, Swords, Target } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "wouter";
+import { Alert } from "@/components/pick/Alert";
+import { getRanking } from "@/lib/api";
+import { sizeWords, shortName } from "@/lib/verdict-words";
+import { RANKING } from "./Arena";
+
+const FEW = 10; // with fewer votes a rating still jumps around
 
 export default function ArenaLeaderboard() {
-  const { data: leaderboard = [], isLoading } = useArenaLeaderboard();
-
+  const { data, isError, refetch } = useQuery({ queryKey: RANKING, queryFn: getRanking, staleTime: 0 });
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-extrabold flex items-center gap-2">
-          <Trophy className="w-6 h-6 text-amber-500" />
-          Arena Leaderboard
-        </h1>
-        <p className="text-sm text-muted-foreground">ELO rankings from blind pairwise comparisons.</p>
+    <div className="page">
+      <div className="top">
+        <div><h1 className="t1" tabIndex={-1}>Arena ranking</h1><p className="lede">From your blind votes only. It says what you like to read, not which answers are right.</p></div>
+        <Link className="btn b-brand" href="/arena">Vote again</Link>
       </div>
-
-      <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-muted border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground">
-                <th className="p-4 font-semibold text-center w-20">Rank</th>
-                <th className="p-4 font-semibold">Model</th>
-                <th className="p-4 font-semibold text-right">ELO Rating</th>
-                <th className="p-4 font-semibold text-center">Matches</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={4} className="p-12 text-center">
-                    <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-amber-500"></div>
-                  </td>
-                </tr>
-              ) : leaderboard.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="p-12 text-center text-muted-foreground">
-                    No battles fought yet. Go to the Arena to start ranking models!
-                  </td>
-                </tr>
-              ) : (
-                leaderboard.map((entry, index) => (
-                  <tr key={entry.model.id} className="hover:bg-muted/40 transition-colors">
-                    <td className="p-4 text-center font-bold font-mono text-lg">
-                      {index === 0 ? <Medal className="w-6 h-6 text-amber-500 mx-auto" /> :
-                       index === 1 ? <Medal className="w-6 h-6 text-slate-400 mx-auto" /> :
-                       index === 2 ? <Medal className="w-6 h-6 text-amber-700 mx-auto" /> :
-                       <span className="text-muted-foreground">#{index + 1}</span>}
-                    </td>
-                    <td className="p-4">
-                      <div className="flex flex-col">
-                        <span className="font-bold text-base tracking-tight text-foreground">
-                          {entry.model.name}
-                        </span>
-                        <div className="flex gap-2 mt-1">
-                          {entry.model.params && <Badge variant="outline" className="text-[10px] py-0">{entry.model.params}</Badge>}
-                          {entry.model.quantization && <Badge variant="secondary" className="text-[10px] py-0">{entry.model.quantization}</Badge>}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="p-4 text-right">
-                      <div className="inline-flex items-center justify-end gap-2 text-lg font-bold font-mono text-amber-600">
-                        <Target className="w-4 h-4 text-amber-500" />
-                        {entry.rating.rating}
-                      </div>
-                    </td>
-                    <td className="p-4 text-center">
-                      <div className="inline-flex items-center gap-1.5 text-muted-foreground font-mono bg-muted px-3 py-1 rounded-full border border-border">
-                        <Swords className="w-3.5 h-3.5" />
-                        {entry.rating.gamesPlayed}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+      {!data ? (isError
+        ? <Alert action={<button type="button" className="btn b-line" onClick={() => refetch()}>Try again</button>}>EvalBench could not read the ranking. Your votes are still saved.</Alert>
+        : <p className="mut" aria-busy="true">Reading your votes</p>)
+        : !data.length ? <section className="card"><h2>No votes yet</h2><p className="lede">After your first blind vote, the models are ranked here.</p></section> : (
+          <section className="card">
+            <div className="scorewrap" tabIndex={0} role="region" aria-label="Ranking">
+              <table className="sctab">
+                <thead><tr><th scope="col" style={{ fontFamily: "var(--body)" }}>Model</th><th scope="col" style={{ fontFamily: "var(--body)" }}>Rating</th><th scope="col" style={{ fontFamily: "var(--body)" }}>Votes</th></tr></thead>
+                <tbody>
+                  {data.map(({ model, rating }, i) => (
+                    <tr key={model.id}>
+                      <th scope="row"><span className="mut">{i + 1}.</span> <span className="mono" style={{ overflowWrap: "anywhere" }}>{shortName(model.name)}</span><small>{model.family === "cloud" ? "Cloud" : model.sizeGb ? sizeWords(model.sizeGb) : ""}</small></th>
+                      <td>{rating.rating}</td>
+                      <td>{rating.gamesPlayed}{rating.gamesPlayed < FEW && <small>too few to trust</small>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="fine" style={{ marginTop: 12 }}>Everyone starts at 1200. A win adds points and a loss takes them away, more so when it was not expected. This is an Elo rating, as in chess.</p>
+          </section>
+        )}
     </div>
   );
 }

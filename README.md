@@ -2,7 +2,7 @@
 
 ![evalbench](images/evalbench-8511538.png)
 
-**Local-first LLM evaluation workbench** for Ollama users who want trustworthy metrics, fair model comparisons, and faster iteration loops.
+**Find out which local model to use.** EvalBench gives your Ollama models the same questions, checks every answer, and names the one that fits your machine.
 
 [![Ollama-first](https://img.shields.io/badge/Ollama-first-111827)](./README.md)
 [![Local-first Privacy](https://img.shields.io/badge/Local--first-privacy%20friendly-16a34a)](./README.md)
@@ -13,7 +13,7 @@
 [![Frontier Compare](https://img.shields.io/badge/Compare-OpenAI%20%7C%20Gemini%20%7C%20Claude%20%7C%20Groq-2563eb)](./README.md)
 [![License](https://img.shields.io/badge/License-MIT-black)](./README.md)
 
-**Status**: v1.1.0 - Local-first eval workbench with trusted runs, optional judge scoring, frontier comparisons, Arena battles, active/archived model catalog sync, SQLite WAL concurrency hardening, and custom dataset tooling; 4 published releases with canonical changelog in GitHub Releases.
+**Status**: v2.0.0 - names a pick for each task, with every answer to back it up; checks answers by rule, never by a judge; works without the internet.
 
 ---
 
@@ -23,7 +23,7 @@
 - [Why It's Different](#why-its-different)
 - [Quickstart (60 Seconds)](#quickstart-60-seconds)
 - [Real Usage Example](#real-usage-example)
-- [Demo](#demo)
+- [Screenshots](#screenshots)
 - [Architecture](#architecture)
 - [Core Concepts](#core-concepts)
 - [Features](#features)
@@ -45,10 +45,11 @@
 EvalBench is for builders who run local models and want evidence, not vibes.
 
 It gives you one practical loop:
-1. **Benchmark quality with real metrics** across tasks like summarization, code, RAG, knowledge, and embeddings.
-2. **Compare local models against frontier models** in the same run when you need an external baseline.
-3. **Inspect reliability and failure context** so run quality and run health are both visible.
-4. **Create your own golden datasets** so evaluations match your actual use case, not generic demos.
+1. **Choose a task and set your bar**, before you see any result.
+2. **Watch the models answer**, one at a time, so their speeds are fair.
+3. **Read the verdict**: one sentence that names your pick, or says honestly that there is none.
+4. **Open any answer** to see why it was right or wrong, and correct it if the rule was wrong.
+5. **Use your own questions**, so the result is about your work and not about a benchmark.
 
 This project started as a teaching tool for students to learn golden datasets, metrics, and LLM-as-Judge without writing heavy pipeline code.
 
@@ -57,11 +58,11 @@ If you want "LM Studio for evaluation" with stronger rigor and dataset control, 
 ## Why It's Different
 
 - **Local-first by design**: EvalBench is intentionally single-user and local-first, with SQLite on-device and encrypted key storage.
-- **Hybrid evaluation without platform lock-in**: keep Ollama as your center, then optionally add OpenAI/Gemini/Claude/Groq models for comparison.
+- **Cloud models are a yardstick**: add OpenAI, Gemini, Claude, Groq or Grok models to a run if you like. They are never the pick.
 - **Objective + subjective scoring in one flow**: combine reference metrics with optional LLM-as-Judge scoring and rationale.
-- **Dataset creation is a core feature**: build, import, version, and safely manage custom datasets from inside the product.
-- **Two modes of truth**: metric-based head-to-head comparison plus human preference testing via blind Arena battles and ELO.
-- **Educational layer included**: built-in metric guidance helps teams learn why each score exists, not just what the number is.
+- **Dataset creation is a core feature**: build, import, copy, and safely manage custom datasets from inside the product.
+- **Two modes of truth**: checked answers, and your own taste in blind Arena votes with an Elo ranking. They are never mixed.
+- **Made for learning too**: the guide says what each score means and when not to trust it.
 
 ## Quickstart (60 Seconds)
 
@@ -74,42 +75,32 @@ npm run dev
 ```
 
 3. Open http://localhost:5173.
-4. Go to Eval Wizard, choose a task, select models, and run your first evaluation.
+4. Choose **Start your first run**. Ten math questions are included.
 
 ## Real Usage Example
 
-Example: compare two local models on Question Answering.
+Which of two local models is better at math word problems?
 
-1. Open Eval Wizard.
-2. Choose Question Answering.
-3. Select two local Ollama models (for example tinyllama:1.1b and gemma3:270m).
-4. Start the run and open Run Details.
-5. Review Exact Match and Token F1 plus run health fields (failed pairs, retries, cache hits).
-6. Export results as JSON, Markdown, or CSV.
-
-Expected outcome:
-- You get model-by-model score differences on the same dataset/context.
-- You can inspect best/worst examples before deciding which model to ship.
-- You can share reproducible output with your team from the export files.
-
-## Demo
-
-### Product Overview (GIF)
-![EvalBench Overview](images/EvalBench_Overview.gif)
-
-### Eval Wizard Walkthrough (GIF)
-![EvalBench Eval Wizard](images/EvalBench_EvalWizard.gif)
+1. Open **New run** and choose Math. Every model on your computer that writes answers is chosen already.
+2. Set your bar, for example 7 of 10 right.
+3. Start the run. Each right answer lifts a model's dot on the map.
+4. Read the verdict, such as "Pick llama3.2:3b. It matches a model over three times its size."
+5. Choose the biggest model your computer can run, and the pick follows.
+6. If an answer is unclear and could change the pick, EvalBench asks you.
+7. Save the run as CSV, Markdown or JSON.
 
 ## Screenshots
 
-### Eval Wizard — Run a benchmark in seconds
-![Eval Wizard](images/image-20260401192033058.png)
+The models and answers in these pictures are invented.
 
-### Arena — Blind pairwise voting with ELO
-![Arena](images/image-20260313104835222.png)
+### The verdict, with every answer behind it
+![A verdict that names a pick, a map of accuracy against speed, and a grid of every answer](images/evalbench-2-verdict.png)
 
-### Head-to-Head Compare
-![Compare](images/image-20260401192243905.png)
+### A run that is going
+![A run in progress: three of twenty answers are in](images/evalbench-2-running.png)
+
+### Setting up a run
+![New run: the task, the questions, the models and the bar](images/evalbench-2-new-run.png)
 
 ## Architecture
 
@@ -119,7 +110,7 @@ EvalBench uses a **local-first** architecture optimized for privacy and speed. I
 ┌─────────────────────────────────────────────────────────────┐
 │                    Frontend (React + Vite)                  │
 │  ┌──────────────┬──────────────┬──────────────┬──────────┐  │
-│  │  Dashboard   │ Eval Wizard  │  Compare     │  Arena   │  │
+│  │  Home        │ New run      │  Verdict     │  Arena   │  │
 │  └──────────────┴──────────────┴──────────────┴──────────┘  │
 └─────────────────────────────────────────────────────────────┘
                              ↕ REST API + Server-Sent Events (SSE)
@@ -127,7 +118,7 @@ EvalBench uses a **local-first** architecture optimized for privacy and speed. I
 │            Backend (Python FastAPI)                         │
 │  ┌──────────────┬──────────────┬──────────────┐             │
 │  │  Scoring     │ Eval Runner  │  Ollama      │             │
-│  │  Algorithms  │ (vLLM later) │  Integration │             │
+│  │  Algorithms  │              │  Integration │             │
 │  └──────────────┴──────────────┴──────────────┘             │
 └─────────────────────────────────────────────────────────────┘
                              ↕
@@ -150,45 +141,46 @@ Every model, local or cloud, gets the same prompt, temperature (0), seed and ans
 We use established Python libraries (`rouge-score`, `sacrebleu`, `nltk`) to compute metrics like ROUGE, BLEU, Token F1, and Distinct-1/2 locally against Ground-Truth Golden Datasets. Datasets are seeded from inline subsets at startup (no external downloads).
 
 ### 3. LLM-as-Judge (Optional)
-For subjective generation tasks, EvalBench can optionally use a configured judge model to score outputs on criteria such as coherence, fluency, and relevance, returning both a score and rationale. Judge providers are loaded lazily so optional SDKs do not block the core app, and judge scoring can be turned off entirely from Settings when you want objective-only runs. A judge never decides whether an answer is right. A judge that fails, or gives no readable score, counts as "could not check", not as zero.
+For subjective generation tasks, EvalBench can optionally use a configured judge model to score outputs on criteria such as coherence, fluency, and relevance. Judge providers are loaded lazily so optional SDKs do not block the core app, and judge scoring can be turned off entirely from Settings when you want objective-only runs. A judge never decides whether an answer is right. A judge that fails, or gives no readable score, counts as "could not check", not as zero.
 
-### 4. Statistical Rigor And Reliability
-EvalBench computes mean scores and margin of error where supported, and now separates quality from reliability by tracking failed pairs, cache hits, cancellation state, and success rate for each run.
+### 4. How Sure A Pick Is
+The two best local models are compared on the questions where they disagree, with an exact paired test. Only a gap that would happen by chance less than 5 times in 100 is called clear. Otherwise the verdict says "but only just", or lets the smaller model win a tie. A model that stopped early has no score, and tasks are never averaged together.
 
 ---
 
 ## Features
 
-- **Local model benchmarking first**: Auto-discovers Ollama models and keeps the primary catalog local-first.
-- **Mixed local + frontier evaluation**: Add selected OpenAI/Gemini/Claude/Groq models as comparison baselines in the same run.
-- **Optional LLM-as-Judge**: Turn judge scoring on or off from Settings; when enabled, judge rationale is available in run analysis.
-- **Task-aware eval wizard**: Task selection drives metrics and benchmark dataset defaults with estimated runtime context.
-- **Custom dataset builder and registry**: Manually create or import CSV/JSON datasets, version by name, and safely delete unused user-authored sets.
-- **Trusted run lifecycle**: Live progress, cancellation, retries, partial-failure visibility, cache-hit tracking, and clear run health indicators.
-- **Head-to-head compare**: Fair model comparison based on shared completed run contexts with clearer significance framing.
-- **Arena battles with ELO**: Run blind pairwise matchups (random or manual model-vs-model) and update leaderboard ratings.
-- **Export anywhere**: Download results as **JSON**, **Markdown**, or **CSV** from Run Details.
-- **Built to teach**: Learn tab and metric guidance explain why each metric fits each task.
+- **A pick for each task**: Home shows which model to use for what, and what to do next where there is no pick.
+- **The climb**: a run shows each answer as it comes in. Refresh the page or open it twice, and nothing is lost.
+- **Size choice**: say how big a model your computer can run, and the pick changes with it.
+- **Every answer opens**: the question, what was expected, the model's own words, and why it was scored that way.
+- **You have the last word**: correct any answer, and undo it.
+- **Try it again**: a stopped or failed run asks only what is missing.
+- **11 tasks**: math, knowledge, short facts, answers from documents, labels, code, truthfulness, finding text, summaries, translation and chat. The last three have no right or wrong, so they show scores and no pick.
+- **Your own questions**: write them, paste them, or import CSV or JSON. A bad row is named. Used sets cannot be deleted.
+- **Compare two models** from one run or two, if the questions and settings match.
+- **Arena**: blind votes between two models, with a ranking.
+- **Optional judge**: a cloud model can score how answers are written. It never decides right or wrong.
+- **Light and dark**, by keyboard, with reduced motion, and on a phone.
+- **Works without the internet**. A few extra scores use small language models that are downloaded once, the first time they are needed. The one for summaries is more than 1 GB, and New run says so.
 
 ---
 
 ## Try in 5 Minutes
 
-1. Pull or discover 2 local Ollama models in Models.
-2. Open Eval Wizard and start a benchmark run on a built-in dataset.
-3. (Optional) Enable one frontier comparison model in Settings and run mixed local + cloud.
-4. Open Run Details to inspect quality metrics, run health, and example outputs.
-5. Export the run as JSON, Markdown, or CSV.
-6. Launch Arena to run a blind battle and vote your preferred output.
+1. Pull two models that write answers, for example `ollama pull qwen3:1.7b` and `ollama pull smollm2:360m`.
+2. Open **New run**, choose Math and start.
+3. Open a wrong answer from the grid and read what the model said.
+4. Open **Datasets**, choose Add your own, write six questions from your own work, and run them.
+5. Open **Runs**, then **Blind vote in the Arena**, and vote on two answers.
 
 ---
 
 ## Public Status
 
-- Stable version: v1.1.0
-- Release history: 4 tagged releases
+- Version: v2.0.0
 - Canonical changelog: [GitHub Releases](https://github.com/tatwan/EvalBench/releases)
-- Validation baseline: `npm run check` and `pytest -q`
+- Validation baseline: `npm run check`, `pytest -q` and `npx playwright test`
 
 ## Releases
 
@@ -196,13 +188,26 @@ GitHub Releases are the canonical changelog for EvalBench and include shipped fe
 
 - [View Releases](https://github.com/tatwan/EvalBench/releases)
 
-### Upgrading from v1.1.0 or earlier
+### Upgrading to v2.0.0
 
 Earlier versions scored many answers wrongly. The first start after upgrading fixes past runs once:
 - `evalbench.db` is first copied to `evalbench.backup-<date>.db` beside it. If that fails, nothing is changed and the app does not start.
 - Math, code, knowledge, classification and QA runs are scored again from their saved answers.
-- RAG runs, and truthfulness runs with open questions, are marked "Not reliable, run again".
+- RAG runs, truthfulness runs with open questions, and summary runs are marked "Not reliable". The models had never seen the documents, or were never asked to summarise.
+- Old runs stay readable, but give no pick, because no bar was set before them.
 - Nothing is deleted.
+
+Old addresses lead to the new pages:
+
+| Before | Now |
+|---|---|
+| `/evaluate` | `/new` |
+| `/evaluate/7` | `/runs/7` |
+| `/history` | `/runs` |
+| `/learn` | `/guide` |
+| `/leaderboard` | `/arena/leaderboard` |
+
+Two routes are gone: `/api/eval-results`, and `/results` and `/stats` of a run. Use `/api/eval-runs/{id}/sheet`, `/verdict` or `/export`.
 
 ### Release Quality Checklist (recommended)
 
@@ -216,12 +221,11 @@ Earlier versions scored many answers wrongly. The first start after upgrading fi
 
 | Layer | Technology |
 |-------|-----------|
-| **Frontend UI** | React 18, Vite, Tailwind CSS, Shadcn UI |
+| **Frontend UI** | React 18, Vite, TypeScript, plain CSS |
 | **Routing & State** | Wouter, TanStack React Query |
-| **Charts** | Recharts |
 | **Backend Framework** | Python 3, FastAPI |
 | **Database** | SQLite (via SQLAlchemy ORM) |
-| **Validation** | Pydantic v2 (Backend) + Zod (Frontend) |
+| **Validation** | Pydantic v2 |
 | **Scoring Libs** | `rouge-score`, `sacrebleu`, `nltk`, `scipy` |
 
 ---
@@ -229,7 +233,7 @@ Earlier versions scored many answers wrongly. The first start after upgrading fi
 ## Setup & Installation
 
 ### Prerequisites
-1. **Node.js**: v18 or higher (for the frontend React app)
+1. **Node.js**: v20.19 or higher (for the frontend React app)
 2. **Python**: v3.11 or higher (Windows users: Python 3.12 is recommended for best dependency compatibility)
 3. **Ollama**: Installed locally and running on `http://localhost:11434` (with at least one model pulled)
 4. **uv**: Required for backend install/run, but you can install it with `pip` if it is missing
@@ -341,7 +345,10 @@ Use these commands before shipping changes:
 ```bash
 npm run check
 pytest -q
+npx playwright test
 ```
+
+The browser tests use a temporary database, invented models and a stand-in for Ollama. They need Playwright's Chromium: `npx playwright install chromium`.
 
 Release notes in GitHub Releases are the canonical changelog for this project.
 
@@ -364,17 +371,16 @@ Both are kept green as part of the active audit/remediation work.
 Ideas, issues, and PRs are welcome. Here are the most impactful ways to contribute:
 
 ### Adding a New Task Type
-Task types live in `backend/scoring/` — each task has its own scorer module. To add a new task:
-1. Create a new scorer file in `backend/scoring/` following the pattern of an existing one (e.g., `summarization.py`).
-2. Register the task name and its default metrics in `backend/schemas.py` and keep shared response shapes aligned in `shared/routes.ts` if needed.
-3. Add a seed dataset entry in `backend/services/dataset_seeder.py` so the Eval Wizard can surface your task with a working built-in example.
-4. Add at least one `pytest` test in `tests/` covering expected score outputs.
+1. Add the name to `TaskType` in `backend/schemas.py` and to `Task` in `client/src/lib/api.ts`.
+2. Say how an answer is decided in `backend/scoring/answer_check.py`, or add the task to `NO_RIGHT_OR_WRONG` in `backend/services/eval_runner.py`.
+3. Name its scores in `TASK_METRICS` (`eval_runner.py`) and which of them are shown in `SCORES_SHOWN` (`backend/services/task_info.py`).
+4. Add questions in `backend/services/dataset_seeder.py`, and the plain words in `client/src/lib/tasks.ts`.
+5. Add tests in `tests/`.
 
-### Adding a New Metric
-Metrics are computed inside the task scorer files in `backend/scoring/`. To add a metric:
-1. Implement the scoring function and return it as part of the scorer's output dictionary.
-2. Add the metric label to the frontend's display config so it renders in Run Details and Compare views.
-3. Document the metric in the Learn tab guidance (the educational layer) so users understand when to use it.
+### Adding a New Score
+1. Put the calculation in `backend/scoring/` and call it from `_extra_scores` in `eval_runner.py`.
+2. Give it a plain name in `SCORE_WORDS` and show it in `SCORES_SHOWN` (`task_info.py`).
+3. Say how to read it, and when it misleads, in `client/src/pages/Learn.tsx`. A test fails if you forget.
 
 ### Adding a New Dataset
 When proposing a new built-in dataset, please include:
@@ -385,7 +391,7 @@ When proposing a new built-in dataset, please include:
 ### General Guidelines
 - Open an issue before large PRs to align on scope.
 - Keep PRs focused — one feature or fix per PR.
-- Run `npm run check` and `pytest -q` before submitting and include the output in your PR description.
+- Run `npm run check`, `pytest -q` and `npx playwright test` before submitting and include the output in your PR description.
 
 ---
 

@@ -17,6 +17,11 @@ class CamelModel(BaseModel):
 
 # --- Models ---
 
+class Votes(CamelModel):
+    won: int = 0
+    total: int = 0
+
+
 class ModelOut(CamelModel):
     id: int
     name: str
@@ -24,7 +29,10 @@ class ModelOut(CamelModel):
     params: Optional[str] = None
     quantization: Optional[str] = None
     size_gb: Optional[float] = None
-    is_installed: bool = True
+    is_installed: Optional[bool] = None  # None: Ollama is off, so nobody can tell
+    abilities: list[str] = Field(default_factory=list)  # as Ollama names them; empty when it does not say
+    kind: Literal["answers", "embeddings"] = "answers"
+    votes: Votes = Field(default_factory=Votes)
 
 
 # --- Eval Runs ---
@@ -65,6 +73,7 @@ class EvalRunConfig(CamelModel):
     cache_hits: Optional[int] = Field(default=None, ge=0)
     duration_seconds: Optional[float] = Field(default=None, ge=0)
     bar: Optional[float] = Field(default=None, gt=0, le=1)
+    use_judge: Optional[bool] = None
     judge_model: Optional[str] = None
     judge_provider: Optional[str] = None
     cancel_requested: Optional[bool] = None
@@ -84,6 +93,21 @@ class EvalRunCreate(CamelModel):
     benchmark_keys: list[str] = Field(default_factory=list)  # legacy compat
     dataset_id: Optional[int] = Field(default=None, gt=0)
     bar: float = Field(default=0.7, gt=0, le=1)  # share of the questions that counts as good enough
+    use_judge: bool = True  # False leaves the judge out of this run
+
+
+class JudgeFacts(CamelModel):
+    model: str
+    provider: Optional[str] = None  # None: it runs on this computer
+    problem: Optional[str] = None   # why it cannot score anything
+
+
+class NewRunFacts(CamelModel):
+    """What New run has to say before a run starts."""
+    code_problem: Optional[str] = None  # why code cannot be tested here
+    judge: Optional[JudgeFacts] = None  # None: it is off in Settings, or none is chosen
+    judged_tasks: list[TaskType]        # where a judge gives scores
+    summaries_download: bool            # a first run of summaries fetches a large scoring model
 
 
 class VerdictOut(CamelModel):
@@ -98,18 +122,140 @@ class VerdictOut(CamelModel):
     needs_you: list[tuple[int, int]]  # (model id, item id)
     scores: dict[int, Optional[int]]
     total: int
+    unclear: dict[int, int]  # model id -> how many of its answers are unclear, if any
+    bar_count: int  # right answers that clear the bar; 0 where there is no bar
 
 
-class EvalResultOut(CamelModel):
+# --- One run, for the pages ---
+
+SpeedUnit = Literal["tokens", "texts"]
+CellResult = Literal["right", "wrong", "unclear", "unchecked", "none"]  # none: no answer, or not yet
+
+
+class SheetModel(CamelModel):
     id: int
-    run_id: int
+    run_id: int  # where its answers are: in a comparison, two models can come from two runs
+    name: str
+    size_gb: Optional[float] = None
+    tps: Optional[float] = None
+    speed_unit: SpeedUnit = "tokens"
+    cloud: bool = False
+    installed: Optional[bool] = None  # None: Ollama is off, so nobody can tell
+    thinks_first: bool = False
+
+
+class SheetItem(CamelModel):
+    id: int
+    question: str  # cut to 300 characters
+    expected: str
+
+
+class SheetCell(CamelModel):
     model_id: int
-    metric_name: str
-    score: float
-    error: bool = False
-    raw_output: Optional[str] = None
-    item_id: Optional[int] = None
-    timestamp: datetime | None = None
+    item_id: int
+    answer_id: Optional[int] = None
+    result: CellResult
+    found: Optional[str] = None
+    decided_by: Optional[str] = None
+    cut_off: bool = False
+    failed: bool = False  # it was asked and gave no answer; without this, "none" means not asked yet
+    score: Optional[float] = None  # the lead score, for tasks that have one
+
+
+class Measure(CamelModel):
+    key: str
+    label: str
+    help: str
+    values: dict[int, Optional[float]]  # model id -> average, from 0 to 1
+
+
+class RunSheet(CamelModel):
+    run_id: int
+    status: str
+    phase: Optional[str] = None
+    timestamp: Optional[datetime] = None
+    task: TaskType
+    dataset_id: Optional[int] = None
+    dataset_title: str
+    evidence: Optional[str] = None
+    evidence_reason: Optional[str] = None
+    size_limits: list[float]
+    models: list[SheetModel]
+    items: list[SheetItem]
+    cells: list[SheetCell]
+    lead: Optional[Measure] = None
+    measures: list[Measure]
+    problems: list[str]
+    notes: list[str]
+
+
+class ComparisonOut(CamelModel):
+    sheet: RunSheet
+    verdict: VerdictOut
+
+
+class FullItem(CamelModel):
+    id: int
+    question: str
+    expected: str
+    context: Optional[str] = None
+
+
+class ItemAnswer(CamelModel):
+    model_id: int
+    answer_id: Optional[int] = None
+    text: str
+    cut_short: bool = False  # an old run kept only the start
+    status: Literal["answered", "failed", "cut_off", "missing"]
+    output_tokens: Optional[int] = None
+    result: CellResult
+    found: Optional[str] = None
+    reason: str = ""
+    decided_by: Optional[str] = None
+    score: Optional[float] = None
+
+
+class ItemAnswers(CamelModel):
+    item: FullItem
+    answers: list[ItemAnswer]
+
+
+class SummaryModel(CamelModel):
+    id: int
+    name: str
+    tps: Optional[float] = None
+    speed_unit: SpeedUnit = "tokens"
+
+
+class RunSummary(CamelModel):
+    id: int
+    timestamp: Optional[datetime] = None
+    status: str
+    phase: Optional[str] = None
+    task: TaskType
+    dataset_id: Optional[int] = None
+    dataset_title: str
+    models: list[SummaryModel]
+    evidence: Optional[str] = None
+    evidence_reason: Optional[str] = None
+    verdict: VerdictOut
+    duration_s: Optional[float] = None
+    pairs: int  # how many answers it has, failed ones too
+
+
+# --- Answers ---
+
+class DecisionIn(CamelModel):
+    result: Literal["right", "wrong"]
+
+
+class DecisionOut(CamelModel):
+    answer_id: int
+    result: Literal["right", "wrong", "unclear", "unchecked"]
+    decided_by: Optional[Literal["rule", "you"]] = None  # None: nothing has decided it
+    found: Optional[str] = None
+    reason: str = ""
+
 
 # --- Settings ---
 class SettingBase(CamelModel):
@@ -117,7 +263,7 @@ class SettingBase(CamelModel):
     value: str | None = None
 
 class SettingOut(SettingBase):
-    pass
+    is_set: bool = False  # a key that is saved is never sent, only that there is one
 
 class SettingUpdate(CamelModel):
     value: str | None = None
@@ -150,6 +296,11 @@ class GoldenDatasetOut(CamelModel):
     created_at: Optional[datetime] = None
     schema_version: Optional[int] = None
     item_count: int = 0
+    title: str
+    benchmark: Optional[str] = None
+    task: Optional[TaskType] = None
+    built_in: bool = False
+    run_count: int = 0
 
 
 class GoldenItemIn(CamelModel):
@@ -177,19 +328,26 @@ class GoldenDatasetDetailOut(GoldenDatasetOut):
 class GoldenDatasetCreate(CamelModel):
     name: str = Field(min_length=1)
     source: Optional[str] = None
+    task: Optional[TaskType] = None
     items: list[GoldenItemIn] = Field(min_length=1)
+
+
+class GoldenDatasetTaskIn(CamelModel):
+    task: TaskType
 
 
 class GoldenDatasetImport(CamelModel):
     name: str = Field(min_length=1)
     source: Optional[str] = None
+    task: Optional[TaskType] = None
     format: Literal["json", "csv"]
     content: str = Field(min_length=1)
 
 
 class GoldenDatasetImportPreviewOut(CamelModel):
     count: int
-    items: list[GoldenItemIn]
+    items: list[GoldenItemIn]  # the first few
+    warnings: list[str] = Field(default_factory=list)  # expected answers that do not suit the check
 
 
 # --- Arena ---
@@ -228,6 +386,17 @@ class ArenaMatchupOut(CamelModel):
     model_b: ModelOut
     output_a: str
     output_b: str
+    problem_a: Optional[str] = None  # why there is no answer, so there is nothing to vote on
+    problem_b: Optional[str] = None
+
+
+# --- The guide ---
+
+class ScoreGuideOut(CamelModel):
+    key: str
+    label: str
+    help: str
+    tasks: list[TaskType]
 
 
 # --- Ollama ---

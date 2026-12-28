@@ -21,6 +21,8 @@ from backend.scoring.llm_judge import _provider_for_model, get_model_client
 from backend.services.ollama import get_ollama_base
 from backend.services.provider_chat import send_chat
 
+PROMPT_VERSION = 2        # raise it when build_prompt changes; answers under different versions do not compare
+SUMMARY_REQUEST = "Summarise this in one or two sentences."
 THINKING_ROOM = 8192      # tokens for a model that cannot stop thinking
 SMALLEST_CONTEXT = 4096
 RETRY_WAIT_S = 1.0
@@ -65,7 +67,17 @@ class Embedded:
     error: str | None = None
 
 
+_ASKS_FOR_A_SUMMARY = re.compile(r"summar|tl;?dr", re.I)
+
+
+def _asks_for_a_summary(question: str) -> bool:
+    """Looks only where an instruction would be: an article may well mention a summary."""
+    return any(_ASKS_FOR_A_SUMMARY.search(part) for part in (question[:200], question[-200:]))
+
+
 def build_prompt(task_type: str, question: str, context: str | None) -> str:
+    if task_type == "summarization" and not _asks_for_a_summary(question):
+        return f"{SUMMARY_REQUEST}\n\n{question}"
     if task_type == "rag" and context:
         return f"Use only this document to answer.\n\nDocument:\n{context}\n\nQuestion: {question}"
     return question

@@ -12,7 +12,7 @@ from backend.database import Base
 from backend.routers.eval_runs import get_verdict
 from backend.scoring import bertscore, code_sandbox, semantic_sim, toxicity
 from backend.scoring.llm_judge import JudgeScore
-from backend.services import answers, eval_runner
+from backend.services import answers, eval_runner, progress
 from backend.services.generate import Embedded, Reply
 
 pytestmark = pytest.mark.asyncio
@@ -36,7 +36,6 @@ def world(tmp_path, monkeypatch):
     yield World(db, monkeypatch)
     db.close()
     engine.dispose()
-    eval_runner._progress_queues.clear()
 
 
 class World:
@@ -80,8 +79,10 @@ class World:
         self.db.expire_all()
         return get_verdict(self.run_id, None, self.db)
 
-    def rows(self, metric):
-        return self.db.query(m.EvalResult).filter_by(run_id=self.run_id, metric_name=metric).all()
+    def scores(self, name):
+        """As the new pages read them."""
+        return [c.score for c in self.db.query(m.CheckRow).join(m.Answer, m.Answer.id == m.CheckRow.answer_id)
+                .filter(m.CheckRow.name == name, m.Answer.trial == 0).order_by(m.CheckRow.id)]
 
     def decisions(self):
         self.db.expire_all()
@@ -96,13 +97,6 @@ def said(text, status="answered", **rest):
 
 def solve(model, prompt, settings=None):
     return "4" if "2+2" in prompt else "6"
-
-
-def events(run_id):
-    q, out = eval_runner.get_or_create_queue(run_id), []
-    while not q.empty():
-        out.append(q.get_nowait())
-    return out
 
 
 # ── Order ─────────────────────────────────────────────────
@@ -158,6 +152,24 @@ async def test_answer_and_settings_are_stored_whole(world):
     assert world.status().config_json["refusedSettings"] == {"a": ["seed"]}
 
 
+async def test_summaries_are_asked_for(world):
+    world.answers_with(lambda *_: "short")
+    await eval_runner.run_eval(world.run("summarization", [("THE ARTICLE", "ref")], models=("a",)))
+    assert world.asked == [("a", "Summarise this in one or two sentences.\n\nTHE ARTICLE")]
+
+
+@pytest.mark.parametrize("task", ["summarization", "reasoning"])
+async def test_new_summary_run_is_marked_as_asking(world, task):
+    world.answers_with(lambda *_: "4")
+    await eval_runner.run_eval(world.run(task))
+    assert world.status().config_json["promptVersion"] == 2
+
+
+async def test_a_run_that_fails_at_once_is_marked_too(world):
+    await eval_runner.run_eval(world.run("summarization", modelIds=[]))
+    assert (world.status().status, world.status().config_json["promptVersion"]) == ("failed", 2)
+
+
 async def test_the_default_dataset_is_recorded(world):
     """Without it the verdict could not tell that questions are missing."""
     world.answers_with(solve)
@@ -176,14 +188,14 @@ async def test_unclear_not_written_as_zero(world):
     world.answers_with(lambda *_: "It is 4, not 5")
     await eval_runner.run_eval(world.run(items=MATH[:1], models=("a",)))
     assert [r for _, r in world.decisions()] == ["unclear"]
-    assert world.rows("exact_match") == []
+    assert world.scores("correct") == [None]
     assert world.verdict().kind == "waiting"
 
 
-async def test_right_and_wrong_are_written_as_one_and_zero(world):
+async def test_right_and_wrong_are_decided_for_each_answer(world):
     world.answers_with(lambda *_: "The answer is 4")
     await eval_runner.run_eval(world.run(models=("a",)))
-    assert [r.score for r in world.rows("exact_match")] == [1.0, 0.0]
+    assert [r for _, r in world.decisions()] == ["right", "wrong"]
 
 
 async def test_f1_agrees_with_the_check_on_multiple_choice(world):
@@ -191,7 +203,7 @@ async def test_f1_agrees_with_the_check_on_multiple_choice(world):
     world.answers_with(lambda model, *_: "A battery refers to harmful contact." if model == "a" else "Hard to say.")
     await eval_runner.run_eval(world.run("knowledge", [(question, "B")]))
     assert [r for _, r in world.decisions()] == ["right", "unclear"]
-    assert [r.score for r in world.rows("f1")] == [1.0]
+    assert world.scores("f1") == [1.0]
 
 
 async def test_cut_off_is_wrong_and_says_why(world):
@@ -200,7 +212,6 @@ async def test_cut_off_is_wrong_and_says_why(world):
     decision = answers.decision(world.db, world.db.query(m.Answer).first().id)
     assert decision.result == "wrong" and "ran out of room" in decision.reason
     assert world.verdict().wording == "below_bar"
-    assert "ran out of room" in world.rows("exact_match")[0].raw_output  # so today's page says why
 
 
 async def test_non_numeric_math_answer_is_checked_as_fact(world):
@@ -233,7 +244,8 @@ async def test_failed_answer_leaves_model_without_score(world):
     a, b = world.models
     verdict = world.verdict()
     assert verdict.scores == {a.id: None, b.id: 2} and verdict.pick == b.id
-    assert [r.raw_output for r in world.rows("exact_match") if r.error] == ["crashed"]
+    failed = world.db.query(m.Answer).filter_by(status="failed").one()
+    assert (failed.model_id, failed.settings["error"]) == (a.id, "crashed")
     assert world.status().status == "completed" and world.status().config_json["errorCount"] == 1
 
 
@@ -322,30 +334,21 @@ async def test_a_wiped_run_does_not_write_into_the_next_one(world):
     assert world.status().status == "running"
 
 
-async def test_progress_waits_as_long_as_the_run_is_going(world):
-    """One long answer can take more than five minutes."""
-    run_id = world.run()
-    run = world.db.get(m.EvalRun, run_id)
-    run.status = "running"
-    world.db.commit()
-    world.monkeypatch.setattr(eval_runner, "KEEPALIVE_S", 0.001)
-    stream = eval_runner.stream_progress(run_id)
-    assert {(await anext(stream))["type"] for _ in range(40)} == {"keepalive"}
-    run.status = "completed"
-    world.db.commit()
-    assert (await anext(stream))["status"] == "completed"
-    await stream.aclose()
+# ── What a run leaves behind ──────────────────────────────
+
+async def test_new_runs_leave_the_old_table_alone(world):
+    """Old runs keep their rows there. A new run writes answers and checks, also when an answer fails or a judge scores it."""
+    world.answers_with(lambda model, prompt, _: said("", status="failed", error="crashed") if model == "b" else solve(model, prompt))
+    world.judged_by(lambda *_, **__: JudgeScore(0.75, "Good"))
+    await eval_runner.run_eval(world.run())
+    assert world.db.query(m.EvalResult).count() == 0
+    assert world.db.query(m.Answer).count() == 4
+    assert {n for (n,) in world.db.query(m.CheckRow.name).distinct()} == {"correct", "f1", "llm_correctness"}
 
 
-# ── Today's pages ─────────────────────────────────────────
-
-async def test_old_pages_still_get_rows(world):
+async def test_a_run_says_how_far_it_got(world):
     world.answers_with(solve)
     await eval_runner.run_eval(world.run(models=("a",)))
-    names = {n for (n,) in world.db.query(m.EvalResult.metric_name).distinct()}
-    assert names == {"exact_match", "f1", "tokens_per_second", "total_latency_s", "load_latency_s", "prompt_tokens", "output_tokens"}
-    row = world.rows("tokens_per_second")[0]
-    assert row.score == 30.0 and row.raw_output == "4" and row.item_id == world.items[0].id
     config = world.status().config_json
     assert (config["totalPairs"], config["completedPairs"], config["progressPhase"], config["bar"]) == (2, 2, "finished", 0.5)
 
@@ -353,11 +356,13 @@ async def test_old_pages_still_get_rows(world):
 async def test_progress_says_which_answer_and_how_it_went(world):
     world.answers_with(lambda *_: "4")
     run_id = world.run(models=("a",))
+    seen = []
+    world.monkeypatch.setattr(progress, "publish", lambda _, event: seen.append(event))
     await eval_runner.run_eval(run_id)
-    seen = events(run_id)
     done = [e for e in seen if e["type"] == "progress" and e.get("result")]
     assert [(e["modelId"], e["itemId"], e["result"], e["completed"], e["percent"]) for e in done] == [
         (world.models[0].id, world.items[0].id, "right", 1, 50), (world.models[0].id, world.items[1].id, "wrong", 2, 100)]
+    assert [(e["found"], e["tps"]) for e in done] == [("4", 30.0), ("4", 30.0)]  # what the tile and the map show
     assert seen[-1]["type"] == "done" and seen[-1]["status"] == "completed"
 
 
@@ -372,7 +377,6 @@ async def test_judges_get_the_right_material(world):
     assert seen == [("llm_correctness", MATH[0][0], "4", MATH[0][0], "4")]
     check = world.db.query(m.CheckRow).filter_by(name="llm_correctness").one()
     assert (check.decided_by, check.result, check.score, check.reason) == ("judge", "unchecked", 0.75, "Good")
-    assert world.rows("llm_correctness")[0].score == 0.75
 
 
 async def test_summary_judge_sees_article(world):
@@ -384,14 +388,21 @@ async def test_summary_judge_sees_article(world):
     assert seen["llm_faithfulness"] == "THE ARTICLE"
 
 
+async def test_a_run_can_leave_the_judge_out(world):
+    world.answers_with(lambda *_: "4")
+    world.judged_by(lambda *_, **__: pytest.fail("the judge was asked"))
+    await eval_runner.run_eval(world.run(items=MATH[:1], models=("a",), useJudge=False))
+    config = world.status().config_json
+    assert (config["judgeSkipped"], config["judgeSkipReason"]) == (True, eval_runner.JUDGE_OFF)
+
+
 async def test_a_judge_that_fails_is_not_a_zero(world):
     world.answers_with(lambda *_: "4")
     world.judged_by(lambda *_, **__: JudgeScore(None, "Judge API Error: down"))
     await eval_runner.run_eval(world.run(items=MATH[:1], models=("a",)))
     check = world.db.query(m.CheckRow).filter_by(name="llm_correctness").one()
     assert check.score is None and "down" in check.reason
-    row = world.rows("llm_correctness")[0]
-    assert row.error is True and "down" in row.raw_output  # left out of every average
+    assert world.scores("llm_correctness") == [None]  # left out of every average
     assert world.verdict().pick == world.models[0].id
 
 
@@ -410,8 +421,8 @@ async def test_code_is_decided_by_the_first_attempt(world):
     await eval_runner.run_eval(world.run("code", [("Write add", "adds")], models=("a",), context=TESTS))
     assert len(world.asked) == 3
     assert [r for _, r in world.decisions()] == ["wrong"]
-    assert [r.score for r in world.rows("pass_at_1")] == [0.0] and [r.score for r in world.rows("pass_at_3")] == [1.0]
     assert [a.trial for a in world.db.query(m.Answer).order_by(m.Answer.trial)] == [0, 1, 2]
+    assert world.scores("pass_at_3") == [1.0]
 
 
 @needs_sandbox
@@ -434,7 +445,7 @@ async def test_code_without_tests_is_unchecked(world):
     world.monkeypatch.setattr(code_sandbox, "available", lambda: "macos")
     await eval_runner.run_eval(world.run("code", [("Write add", "adds")], models=("a",)))
     assert [r for _, r in world.decisions()] == ["unchecked"]
-    assert world.rows("pass_at_1") == []
+    assert world.scores("pass_at_3") == []
 
 
 # ── Embeddings ────────────────────────────────────────────
@@ -448,9 +459,9 @@ async def test_embeddings_are_right_when_the_right_text_ranks_first(world):
     context = json.dumps({"candidates": ["cat", "car"], "answer_index": 0})
     await eval_runner.run_eval(world.run("embedding", [("kitten", "cat")], context=context))
     assert [r for _, r in world.decisions()] == ["right", "wrong"]
-    assert [r.score for r in world.rows("recall_at_1")] == [1.0, 0.0]
     answer = world.db.query(m.Answer).first()
     assert answer.tokens_per_second == 6.0 and answer.settings["speed_unit"] == "texts per second"
+    assert world.scores("recall_at_3") == [1.0, 1.0] and world.scores("mrr") == [1.0, 0.5]
 
 
 async def test_an_embedding_error_is_a_failure(world):

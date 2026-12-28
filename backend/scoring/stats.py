@@ -77,29 +77,3 @@ def cohens_h(p1: float, p2: float) -> float:
     p1 = min(max(p1, 0.0), 1.0)
     p2 = min(max(p2, 0.0), 1.0)
     return float(2 * math.asin(math.sqrt(p1)) - 2 * math.asin(math.sqrt(p2)))
-
-def calculate_confidence_interval(scores: List[float], confidence: float = 0.95) -> Tuple[float, float, float, float]:
-    """
-    Calculates the mean and the Margin of Error (MoE) for a 95% confidence interval 
-    of a given list of scores.
-    Returns: (mean, lower_bound, upper_bound, margin_of_error)
-    """
-    if not scores:
-        return 0.0, 0.0, 0.0, 0.0
-    
-    n = len(scores)
-    mean = np.mean(scores)
-    
-    if n < 2:
-        return float(mean), float(mean), float(mean), 0.0
-
-    # If binary outcomes, use Wilson CI
-    if all(s in (0, 1) for s in scores):
-        successes = int(sum(scores))
-        return wilson_confidence_interval(successes, n, confidence)
-        
-    se = stats.sem(scores)
-    # T-distribution multiplier for the given confidence level and degrees of freedom
-    h = se * stats.t.ppf((1 + confidence) / 2., n - 1)
-    
-    return float(mean), float(mean - h), float(mean + h), float(h)

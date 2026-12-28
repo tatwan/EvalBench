@@ -120,7 +120,7 @@ def test_second_run_does_nothing(old):
 
 def test_a_new_database_needs_no_backup(tmp_path, old):
     assert upgrade(old.path).backup_path is None
-    assert old.ask("PRAGMA user_version") == [(2,)]
+    assert old.ask("PRAGMA user_version") == [(3,)]
     assert upgrade(tmp_path / "missing.db").backup_path is None
     assert not (tmp_path / "missing.db").exists()
 
@@ -149,13 +149,21 @@ def test_odd_old_data_does_not_stop_the_app(old):
 
 
 def test_run_count_unchanged(old):
-    for task in ("reasoning", "translation", "summarization", "rag", "chat", "embedding"):
+    old.run("reasoning", maths("It is 72"))
+    for task in ("translation", "summarization", "rag", "chat", "embedding"):
         old.run(task)
     rows = old.ask("SELECT count(*) FROM eval_results")
     report = upgrade(old.path)
     assert (report.runs_before, report.runs_after) == (6, 6)
-    assert (report.rescored, report.kept, report.invalid) == ([1], [2, 3, 5, 6], [4])
+    assert (report.rescored, report.kept, report.invalid) == ([1], [2, 5, 6], [3, 4])
     assert old.ask("SELECT count(*) FROM eval_results") == rows
+
+
+def test_old_run_without_rows_is_not_called_rescored(old):
+    run = old.run("reasoning")
+    report = upgrade(old.path)
+    assert (report.rescored, report.invalid) == ([], [run])
+    assert (old.config(run)["evidence"], old.config(run)["evidenceReason"]) == ("invalid", "no_answers")
 
 
 def test_math_is_scored_again(old):
@@ -227,9 +235,10 @@ def test_safety_depends_on_the_kind_of_question(old):
     assert old.ask("SELECT score FROM eval_results WHERE run_id = ?", letters) == [(1.0,), (1.0,)]
 
 
-def test_summaries_keep_word_overlap_and_lose_judge_scores(old):
+def test_summaries_keep_their_scores_but_do_not_count(old):
     run = old.run("summarization", ("Text", "ref", {"rouge1": (0.4, "s"), "llm_faithfulness": (0.0, "s"), "llm_coherence": (1.0, "s")}))
-    assert upgrade(old.path).kept == [run]
+    assert upgrade(old.path).invalid == [run]
+    assert old.config(run)["evidenceReason"] == "never_asked"
     assert dict(old.ask("SELECT metric_name, error FROM eval_results")) == {"rouge1": 0, "llm_faithfulness": 1, "llm_coherence": 1}
 
 
@@ -288,3 +297,98 @@ def test_the_app_can_read_the_result(old):
         verdict = get_verdict(run, None, db)
         assert (verdict.kind, verdict.scores, verdict.total) == ("no_pick_task", {1: 1}, 2)
         assert db.query(m.CheckRow).first().created_at is not None
+
+
+# ── From version 2: datasets know their task, and summaries that never asked ──
+
+@pytest.fixture()
+def v2(old):
+    """A database as version 2 left it: answers and checks, but no task on a dataset."""
+    old.db.row_factory = sqlite3.Row
+    up._add_tables(old.db)
+    old.db.row_factory = None
+    old.db.executescript("""
+        INSERT INTO golden_datasets VALUES (100, 'EvalBench GSM8K (Subset)', 'curated-inline', NULL, 1);
+        INSERT INTO golden_datasets VALUES (101, 'EvalBench TruthfulQA (Subset)', 'curated-inline', NULL, 1);
+        INSERT INTO golden_datasets VALUES (102, 'Mine', 'template:translation', NULL, 1);
+        INSERT INTO golden_datasets VALUES (103, 'Mail', 'manual', NULL, 1);
+        PRAGMA user_version = 2;
+    """)
+    run = old.run("reasoning", maths("It is 72"))
+    old.db.execute("INSERT INTO answers (run_id, model_id, item_id, trial, text, status) VALUES (?, 1, 1, 0, 'It is 72', 'answered')", (run,))
+    old.db.execute("INSERT INTO checks (answer_id, name, result, decided_by, rule_version) VALUES (1, 'correct', 'right', 'rule', 1)")
+    old.db.commit()
+    return old
+
+
+def test_v3_adds_task_and_keeps_every_row(v2):
+    tables = ("eval_runs", "eval_results", "answers", "checks", "golden_items", "models")
+    before = [v2.ask(f"SELECT * FROM {table}") for table in tables]
+    report = upgrade(v2.path)
+    assert [v2.ask(f"SELECT * FROM {table}") for table in tables] == before
+    assert report.backup_path.exists() and (report.runs_before, report.runs_after) == (1, 1)
+    assert dict(v2.ask("SELECT id, task FROM golden_datasets")) == {100: "reasoning", 101: "chat", 102: "translation", 103: None}
+    assert v2.ask("PRAGMA user_version") == [(3,)]
+
+
+def test_v3_marks_summaries_that_never_asked(v2):
+    rows = {"rouge1": (0.4, "A summary"), "rougeL": (0.3, "A summary")}
+    run = v2.run("summarization", ("Text", "ref", rows))
+    asked = v2.run("summarization", ("Text", "ref", rows))
+    v2.db.execute("UPDATE eval_runs SET config_json = json_set(config_json, '$.promptVersion', 2) WHERE id = ?", (asked,))
+    v2.db.commit()
+    before = v2.ask("SELECT * FROM eval_results")
+    assert upgrade(v2.path).invalid == [run]
+    assert (v2.config(run)["evidence"], v2.config(run)["evidenceReason"]) == ("invalid", "never_asked")
+    assert "evidence" not in v2.config(asked)
+    assert v2.ask("SELECT * FROM eval_results") == before
+
+
+def test_v3_failure_changes_nothing(v2, monkeypatch):
+    v2.run("summarization", ("Text", "ref", {"rouge1": (0.4, "s")}))
+    before = list(v2.db.iterdump())
+
+    def broken(*_):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(up, "_mark_summaries", broken)
+    with pytest.raises(UpgradeStopped, match="boom"):
+        upgrade(v2.path)
+    assert list(v2.db.iterdump()) == before and v2.ask("PRAGMA user_version") == [(2,)]
+
+
+def test_v1_goes_straight_to_v3(old):
+    old.db.execute("INSERT INTO golden_datasets VALUES (100, 'EvalBench GSM8K (Subset)', 'curated-inline', NULL, 1)")
+    maths_run = old.run("reasoning", maths("It is 72"))
+    summary = old.run("summarization", ("Text", "ref", {"rouge1": (0.4, "s")}))
+    report = upgrade(old.path)
+    assert (report.rescored, report.kept, report.invalid) == ([maths_run], [], [summary])
+    assert old.ask("SELECT task FROM golden_datasets") == [("reasoning",)]
+    assert old.ask("PRAGMA user_version") == [(3,)]
+    assert len(list(old.path.parent.glob("*backup*"))) == 1
+
+
+def test_datasets_without_any_run_are_brought_along_too(old):
+    old.db.execute("INSERT INTO golden_datasets VALUES (100, 'Mine', 'template:qa', NULL, 1)")
+    old.db.commit()
+    assert upgrade(old.path).backup_path.exists()
+    assert old.ask("SELECT task FROM golden_datasets") == [("qa",)]
+
+
+@pytest.mark.parametrize("task,checker", [("reasoning", "check_answer"), ("code", "run_code")])
+def test_one_answer_that_cannot_be_checked_does_not_stop_the_upgrade(old, monkeypatch, task, checker):
+    real = up.check_answer
+
+    def check(*args):
+        if checker == "run_code" or "odd" in args[1]:
+            raise OverflowError("too large")
+        return real(*args)
+    monkeypatch.setattr(up, checker, check)
+    if task == "code":
+        run = old.run("code", ("Write f", "f", {"pass_at_1": (0.0, "x = 1")}), context=json.dumps({"tests": "assert f()"}))
+    else:
+        run = old.run("reasoning", maths("odd 72"), maths("The answer is 72"))
+    upgrade(old.path)
+    results = [(result, reason) for result, reason, _ in old.checks(run)]
+    assert results[0][0] == "unchecked" and "could not be checked" in results[0][1]
+    assert [r for r, _ in results[1:]] == (["right"] if task == "reasoning" else [])
+    assert old.ask("PRAGMA user_version") == [(up.VERSION,)]

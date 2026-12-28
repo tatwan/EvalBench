@@ -44,6 +44,7 @@ DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./evalbench.db")
 
 engine = create_engine(
     DATABASE_URL,
+    max_overflow=-1,  # no limit: a connection to a file costs little, and waiting for one can stop the whole app
     connect_args={
         "check_same_thread": False,
         "detect_types": sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES,

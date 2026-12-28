@@ -1,4 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+import asyncio
+import random
 from typing import Optional
 from sqlalchemy.orm import Session
 from backend.database import get_db
@@ -6,9 +8,10 @@ from backend.schemas import (
     ArenaMatchupOut, ArenaVoteIn, ArenaBattleOut,
     LeaderboardEntry, ModelOut, EloRatingOut,
 )
+from backend.models import Model
 from backend.services import storage
-from backend.services.ollama import list_models
-from backend.scoring.llm_judge import async_generate_model_output
+from backend.services.ollama import kind_of, list_models
+from backend.scoring.llm_judge import async_generate_model_output, has_key
 
 router = APIRouter(prefix="/api/arena", tags=["arena"])
 
@@ -24,52 +27,52 @@ ARENA_PROMPTS = [
 ]
 
 
+def _can_answer(db: Session, ollama_models: list[dict] | None) -> list[Model]:
+    """Models on this computer that write answers, and cloud models with a key."""
+    abilities = {m.get("name", ""): m.get("capabilities") for m in ollama_models or []}
+    return [m for m in storage.get_all_models(db) if (
+        has_key(db, m.name) if m.family == "cloud"
+        else m.name in abilities and kind_of(m.name, m.family, abilities[m.name]) == "answers")]
+
+
+@router.get("/models", response_model=list[ModelOut])
+async def get_arena_models(db: Session = Depends(get_db)):
+    return [ModelOut.model_validate(m) for m in _can_answer(db, await list_models())]
+
+
 @router.get("/matchup", response_model=ArenaMatchupOut)
 async def get_matchup(
     db: Session = Depends(get_db),
-    prompt: Optional[str] = Query(None, description="Custom prompt to use. If omitted, a random built-in prompt is selected."),
-    model_a_id: Optional[int] = Query(None, description="Optional fixed model A for a manual matchup."),
-    model_b_id: Optional[int] = Query(None, description="Optional fixed model B for a manual matchup."),
+    prompt: Optional[str] = Query(None, description="Your question. Without one, EvalBench asks one of its own."),
+    model_a_id: Optional[int] = Query(None, description="Choose both models, or neither for a random pair."),
+    model_b_id: Optional[int] = Query(None),
 ):
-    import random
-    import asyncio
-    if (model_a_id is None) != (model_b_id is None):
-        raise HTTPException(
-            status_code=400,
-            detail="Manual Arena mode requires both Model A and Model B.",
-        )
-    if model_a_id is not None and model_b_id is not None:
-        pair = storage.get_model_pair_by_ids(db, model_a_id, model_b_id)
+    ollama_models = await list_models()
+    models = _can_answer(db, ollama_models)
+    if model_a_id is None and model_b_id is None:
+        if len(models) < 2 and ollama_models is None:
+            raise HTTPException(status_code=400, detail="Ollama is not running, so local models cannot answer. Start it and try again.")
+        if len(models) < 2:
+            raise HTTPException(status_code=400, detail="A blind vote needs two models that write answers. Download another one, then come back.")
+        model_a, model_b = random.sample(models, 2)
     else:
-        ollama_models = await list_models()
-        installed_names = {m.get("name", "") for m in (ollama_models or [])} if ollama_models is not None else None
-        pair = storage.get_random_model_pair(db, installed_names=installed_names)
-    if not pair:
-        raise HTTPException(
-            status_code=400,
-            detail="Need at least two installed models for Arena battles. Run model discovery or pull another model in Ollama.",
-        )
-    model_a, model_b = pair
+        by_id = {m.id: m for m in models}
+        if model_a_id == model_b_id or not {model_a_id, model_b_id} <= set(by_id):
+            raise HTTPException(status_code=400, detail="Choose two different models that can answer now.")
+        # Shuffled, or whoever chose the pair would know which answer is whose.
+        model_a, model_b = random.sample([by_id[model_a_id], by_id[model_b_id]], 2)
     prompt = (prompt or "").strip() or random.choice(ARENA_PROMPTS)
 
-    # Run both generations concurrently for speed
-    result_a, result_b = await asyncio.gather(
-        async_generate_model_output(db, model_a.name, prompt),
-        async_generate_model_output(db, model_b.name, prompt),
-    )
+    # Both at once: nobody measures speed here.
+    a, b = await asyncio.gather(*(async_generate_model_output(db, m.name, prompt) for m in (model_a, model_b)))
 
-    def format_output(result: dict, model_name: str) -> str:
-        if result["ok"]:
-            return result.get("response", "[No response]")
-        return f"⚠️ {model_name} could not respond: {result.get('error', 'Unknown error')[:120]}"
-
+    def said(result: dict) -> tuple[str, str | None]:
+        text = (result.get("response") or "").strip() if result["ok"] else ""
+        return text, None if text else (result.get("error") or "It gave an empty answer.")[:300]
+    (output_a, problem_a), (output_b, problem_b) = said(a), said(b)
     return ArenaMatchupOut(
-        prompt=prompt,
-        model_a=ModelOut.model_validate(model_a),
-        model_b=ModelOut.model_validate(model_b),
-        output_a=format_output(result_a, model_a.name),
-        output_b=format_output(result_b, model_b.name),
-    )
+        prompt=prompt, model_a=ModelOut.model_validate(model_a), model_b=ModelOut.model_validate(model_b),
+        output_a=output_a, output_b=output_b, problem_a=problem_a, problem_b=problem_b)
 
 
 @router.post("/vote", response_model=ArenaBattleOut)

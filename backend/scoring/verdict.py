@@ -5,7 +5,7 @@ No database and no web here. The wording names a row of the verdict table in the
 design; the page writes the sentence.
 """
 from dataclasses import dataclass, field
-from math import comb, inf
+from math import ceil, comb, inf
 from typing import Literal
 
 DEFAULT_BAR = 0.7       # share of the questions a model must get right
@@ -35,6 +35,8 @@ class Verdict:
     needs_you: list[tuple[int, int]] = field(default_factory=list)  # (model_id, item_id)
     scores: dict[int, int | None] = field(default_factory=dict)
     total: int = 0
+    unclear: dict[int, int] = field(default_factory=dict)  # model_id -> how many are unclear, if any
+    bar_count: int = 0           # right answers that clear the bar; 0 where there is no bar
 
 
 def _score(model: Contender, unclear_is_right: bool = False) -> int:
@@ -82,18 +84,21 @@ def scores_only(contenders: list[Contender]) -> Verdict:
     """For tasks with no right or wrong, and for old runs: the scores, and no pick."""
     items = _items(contenders)
     scores = {c.model_id: _score(c) if _finished(c, items) else None for c in contenders}
-    return Verdict("no_pick_task", "scores_only", scores=scores, total=len(items))
+    counts = {c.model_id: sum(r == "unclear" for r in c.results.values()) for c in contenders}
+    unclear = {model_id: n for model_id, n in counts.items() if n}
+    return Verdict("no_pick_task", "scores_only", scores=scores, total=len(items), unclear=unclear)
 
 
 def decide(contenders: list[Contender], bar: float = DEFAULT_BAR, max_gb: float | None = None) -> Verdict:
     base = scores_only(contenders)
     scores, total = base.scores, base.total
+    bar_count = ceil(bar * total - 1e-9)
 
     def clears(score: int) -> bool:
-        return score >= bar * total - 1e-9
+        return score >= bar_count
 
     def verdict(kind, wording, **rest) -> Verdict:
-        return Verdict(kind, wording, scores=scores, total=total, **rest)
+        return Verdict(kind, wording, scores=scores, total=total, unclear=base.unclear, bar_count=bar_count, **rest)
 
     local = [c for c in contenders if not c.cloud and scores[c.model_id] is not None]
     if not local:

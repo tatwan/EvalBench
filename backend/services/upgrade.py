@@ -1,9 +1,12 @@
 """
-Bring runs made before version 2 along, once.
+Bring an older database along, once.
 
-Old scores were often wrong, so runs whose answers were kept are scored again and
-the rest are labelled. Nothing is deleted: the old database is copied first, every
-change happens in one transaction, and old values stay in the reason or the row.
+Version 2: old scores were often wrong, so runs whose answers were kept are scored
+again and the rest are labelled. Version 3: datasets record their task, and summary
+runs that never asked for a summary are labelled.
+
+Nothing is deleted: the old database is copied first, every change happens in one
+transaction, and old values stay in the reason or the row.
 
 Plain SQL on purpose. It works on tables as they were, not as the models are now.
 """
@@ -15,6 +18,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.schema import CreateIndex, CreateTable
@@ -22,10 +26,11 @@ from sqlalchemy.schema import CreateIndex, CreateTable
 from backend.models import Answer, CheckRow
 from backend.scoring.answer_check import RULE_VERSION, Check, check_answer
 from backend.scoring.code_sandbox import run_code
+from backend.services.task_info import task_of
 
 logger = logging.getLogger(__name__)
 
-VERSION = 2
+VERSION = 3
 CUT_AT = 2000  # characters the old table kept of each answer
 
 RESCORED = {"reasoning", "code", "knowledge", "classification", "qa"}
@@ -49,8 +54,15 @@ class UpgradeReport:
     invalid: list[int] = field(default_factory=list)
 
 
+def _count(db: sqlite3.Connection, table: str) -> int:
+    """How many rows, or 0 if there is no such table yet."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone():
+        return 0
+    return db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+
 def _count_runs(db: sqlite3.Connection) -> int:
-    return db.execute("SELECT count(*) FROM eval_runs").fetchone()[0]
+    return _count(db, "eval_runs")
 
 
 def _back_up(db: sqlite3.Connection, database: Path) -> Path:
@@ -74,17 +86,21 @@ def upgrade(database_path: Path) -> UpgradeReport:
     db = sqlite3.connect(database_path, isolation_level=None, timeout=10)  # transactions are ours to manage
     db.row_factory = sqlite3.Row
     try:
-        if db.execute("PRAGMA user_version").fetchone()[0] >= VERSION:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version >= VERSION:
             return UpgradeReport()
-        has_runs = db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'eval_runs'").fetchone()
-        report = UpgradeReport(runs_before=_count_runs(db) if has_runs else 0)
+        report = UpgradeReport(runs_before=_count_runs(db))
         try:
-            if report.runs_before:
+            if report.runs_before or _count(db, "golden_datasets"):
                 report.backup_path = _back_up(db, database_path)
             db.execute("BEGIN IMMEDIATE")
-            if report.runs_before:
+            if report.runs_before and version < 2:
                 _add_tables(db)
-                _bring_runs_along(db, report)
+                _bring_runs_along(db)
+            _add_dataset_tasks(db)
+            if report.runs_before:
+                _mark_summaries(db)
+                _sum_up(db, report)
                 report.runs_after = _count_runs(db)
                 if report.runs_after != report.runs_before:
                     raise RuntimeError("the number of runs changed")
@@ -125,11 +141,45 @@ def _add_tables(db: sqlite3.Connection) -> None:
 
 # ── Runs ──────────────────────────────────────────────────
 
-def _bring_runs_along(db: sqlite3.Connection, report: UpgradeReport) -> None:
+def _config(run: sqlite3.Row) -> dict:
+    return json.loads(run["config_json"] or "{}") or {}
+
+
+def _save_config(db: sqlite3.Connection, run: sqlite3.Row, config: dict) -> None:
+    db.execute("UPDATE eval_runs SET config_json = ? WHERE id = ?", (json.dumps(config), run["id"]))
+
+
+def _sum_up(db: sqlite3.Connection, report: UpgradeReport) -> None:
+    lists = {"rescored": report.rescored, "kept": report.kept, "invalid": report.invalid}
+    for run in db.execute("SELECT id, config_json FROM eval_runs ORDER BY id"):
+        if evidence := _config(run).get("evidence"):
+            lists[evidence].append(run["id"])
+
+
+def _add_dataset_tasks(db: sqlite3.Connection) -> None:
+    columns = {column["name"] for column in db.execute("PRAGMA table_info(golden_datasets)")}
+    if not columns:
+        return  # no such table yet; it will be made with the column
+    if "task" not in columns:
+        db.execute("ALTER TABLE golden_datasets ADD COLUMN task VARCHAR")
+    for dataset in db.execute("SELECT id, name, source FROM golden_datasets WHERE task IS NULL").fetchall():
+        if task := task_of(dataset["name"], dataset["source"]):
+            db.execute("UPDATE golden_datasets SET task = ? WHERE id = ?", (task, dataset["id"]))
+
+
+def _mark_summaries(db: sqlite3.Connection) -> None:
+    """Until version 3 the model got the article and no request, so what it wrote need not be a summary."""
+    for run in db.execute("SELECT id, config_json FROM eval_runs ORDER BY id").fetchall():
+        config = _config(run)
+        if str(config.get("taskType")).lower() == "summarization" and not config.get("promptVersion"):
+            _save_config(db, run, {**config, "evidence": "invalid", "evidenceReason": "never_asked"})
+
+
+def _bring_runs_along(db: sqlite3.Connection) -> None:
     for run in db.execute("SELECT * FROM eval_runs ORDER BY id").fetchall():
         if db.execute("SELECT 1 FROM answers WHERE run_id = ?", (run["id"],)).fetchone():
             continue  # already made under the new rules
-        config = json.loads(run["config_json"] or "{}") or {}
+        config = _config(run)
         task = str(config.get("taskType", "qa")).lower()
         results = db.execute(
             "SELECT r.*, i.input, i.expected_output, i.context, m.name AS model FROM eval_results r "
@@ -137,26 +187,31 @@ def _bring_runs_along(db: sqlite3.Connection, report: UpgradeReport) -> None:
             "WHERE r.run_id = ? ORDER BY r.id", (run["id"],)).fetchall()
 
         letters = bool(results) and all(_LETTER.fullmatch(r["expected_output"].strip()) for r in results)
-        if task in RESCORED or (task == "safety" and letters):
-            evidence, listed = "rescored", report.rescored
+        reason = None
+        if not results and task in RESCORED:
+            evidence, bad_metrics, reason = "invalid", set(), "no_answers"
+        elif task in RESCORED or (task == "safety" and letters):
+            evidence = "rescored"
             _score_again(db, run, task, results)
             # This judge was given an empty space where the expected answer belongs.
             bad_metrics = {"llm_correctness"}
         elif task in ("rag", "safety"):
             # The models never saw the documents; open questions cannot be matched word for word.
-            evidence, listed, bad_metrics = "invalid", report.invalid, set()
+            evidence, bad_metrics = "invalid", set()
+            reason = "never_shown" if task == "rag" else "open_questions"
         else:
-            evidence, listed = "kept", report.kept
+            evidence = "kept"
             # The faithfulness judge never saw the article.
             bad_metrics = {r["metric_name"] for r in results if r["metric_name"].startswith("llm_")} if task == "summarization" else set()
 
         config["evidence"] = evidence
+        if reason:
+            config["evidenceReason"] = reason
         bad_metrics &= {r["metric_name"] for r in results}
         if bad_metrics:
             _mark_metrics_invalid(db, run["id"], bad_metrics)
             config["invalidMetrics"] = sorted(bad_metrics)
-        db.execute("UPDATE eval_runs SET config_json = ? WHERE id = ?", (json.dumps(config), run["id"]))
-        listed.append(run["id"])
+        _save_config(db, run, config)
 
 
 def _mark_metrics_invalid(db: sqlite3.Connection, run_id: int, metrics: set[str]) -> None:
@@ -210,9 +265,9 @@ def _score_again(db: sqlite3.Connection, run: sqlite3.Row, task: str, results: l
         if text is None:
             check = Check("unchecked", "Part of this answer was not kept, so it could not be checked again.")
         elif task == "code":
-            check = _check_code(text, first["context"])
+            check = _or_unchecked(lambda: _check_code(text, first["context"]))
         else:
-            check = check_answer(task, text, first["expected_output"], first["input"], labels)
+            check = _or_unchecked(lambda: check_answer(task, text, first["expected_output"], first["input"], labels))
 
         before = f" It was scored {first['score']} before." if metric in rows else ""
         _add_check(db, answer_id, Check(check.result, check.reason + before, check.found))
@@ -223,6 +278,15 @@ def _score_again(db: sqlite3.Connection, run: sqlite3.Row, task: str, results: l
             _update_row(db, rows.get(name), check.result)
         if "pass_at_3" in rows:
             _check_other_attempts(db, run, first, rows["pass_at_3"], check)
+
+
+def _or_unchecked(check: Callable[[], Check]) -> Check:
+    """One odd answer must not keep a person from every run they have."""
+    try:
+        return check()
+    except Exception as error:
+        logger.exception("An old answer could not be checked")
+        return Check("unchecked", f"This answer could not be checked again. Reason: {type(error).__name__}: {error}")
 
 
 def _check_code(text: str, context: str | None) -> Check:
@@ -242,7 +306,7 @@ def _check_other_attempts(db: sqlite3.Connection, run: sqlite3.Row, first: sqlit
         if text is None:
             found.append("unchecked")
             continue
-        other = _check_code(text, first["context"])
+        other = _or_unchecked(lambda: _check_code(text, first["context"]))
         _add_check(db, _add_answer(db, run, first, {}, text, "answered", trial=attempt), other)
         found.append(other.result)
     _update_row(db, row, "right" if "right" in found else "unchecked" if "unchecked" in found else "wrong")

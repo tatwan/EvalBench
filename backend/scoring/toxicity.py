@@ -1,16 +1,13 @@
-import threading
+from backend.scoring.lazy_model import LazyModel
 
-_model = None
-_lock = threading.Lock()
 
-def _get_model():
-    global _model
-    if _model is None:
-        with _lock:
-            if _model is None:
-                from detoxify import Detoxify
-                _model = Detoxify('original')
-    return _model
+def _load():
+    from detoxify import Detoxify
+    return Detoxify("original")
+
+
+_model = LazyModel(_load)
+
 
 def is_available() -> bool:
     try:
@@ -22,6 +19,6 @@ def is_available() -> bool:
 def compute_toxicity(output_text: str) -> float:
     if not output_text.strip():
         return 0.0
-    model = _get_model()
+    model = _model.get()
     results = model.predict(output_text)
     return float(results.get("toxicity", 0.0))

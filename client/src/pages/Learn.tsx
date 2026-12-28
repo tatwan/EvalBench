@@ -1,159 +1,110 @@
-import { Button } from "@/components/ui/Button";
-import { BookOpen, Target, Link2, AlignLeft, MessageCircleQuestion, MessageSquare, Network, Code2, BrainCircuit } from "lucide-react";
+import { useEffect, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useSearch } from "wouter";
+import { Alert } from "@/components/pick/Alert";
+import { getGuide, type ScoreGuide } from "@/lib/api";
+import { taskInText } from "@/lib/tasks";
 
-const METRIC_LIBRARY: Record<string, { description: string; tag?: string; tagClass?: string }> = {
-  "ROUGE-1": { description: "Unigram overlap between generated and reference text." },
-  "ROUGE-2": { description: "Bigram overlap; captures local fluency and phrasing." },
-  "ROUGE-L": { description: "Longest common subsequence; rewards structure and ordering." },
-  "BERTScore": { description: "Semantic similarity via contextual embeddings (F1)." },
-  "METEOR": { description: "Alignment-based metric with stemming and synonyms." },
-  "Exact Match": { description: "Binary exact match after normalization." },
-  "Token F1": { description: "Token overlap F1 for partial-credit answers." },
-  "LLM Coherence": { description: "Judge score for logical flow and structure.", tag: "Judge", tagClass: "bg-amber-100 text-amber-700" },
-  "LLM Relevance": { description: "Judge score for topical relevance to the prompt.", tag: "Judge", tagClass: "bg-amber-100 text-amber-700" },
-  "LLM Fluency": { description: "Judge score for grammar and readability.", tag: "Judge", tagClass: "bg-amber-100 text-amber-700" },
-  "Distinct-1": { description: "Ratio of unique unigrams; diversity signal.", tag: "Diversity", tagClass: "bg-blue-100 text-blue-700" },
-  "Distinct-2": { description: "Ratio of unique bigrams; diversity signal.", tag: "Diversity", tagClass: "bg-blue-100 text-blue-700" },
-  "Cosine Sim": { description: "Cosine similarity between query and target embeddings." },
-  "Recall@1": { description: "Whether the correct item is ranked first." },
-  "Recall@3": { description: "Whether the correct item appears in top 3." },
-  "MRR": { description: "Mean reciprocal rank of the correct item." },
-  "NDCG": { description: "Discounted ranking quality that rewards placing the correct item near the top even when it is not first." },
-  "Pass@1": { description: "Fraction of samples whose first generated solution passes the unit tests." },
-  "Pass@3": { description: "Fraction of samples where at least one of the first three generated solutions passes the unit tests." },
+/** How to read each score, and when it misleads. The names and the short lines come from the server, as on the page of a run. */
+const HOW: Record<string, string> = {
+  chrf: "Good for translation: a word with a different ending still counts in part. A free but correct translation can score low.",
+  bleu: "Counts matching words and phrases of up to four words. On single sentences it is harsh, and 100 needs the very same sentence.",
+  rougeL: "The words must come in the same order, but others may stand between them. A good summary in other words scores low.",
+  rouge1: "High when a summary mentions the same things. It does not notice when they are put together wrongly.",
+  rouge2: "Stricter than single words, because two in a row must match. Low values are normal, even for good summaries.",
+  meteor: "Kinder than counting exact words, because “ran” matches “run”. It still knows only wording, not whether a fact is right.",
+  semantic_sim: "Notices the same idea in other words. Two sentences that say the opposite can still score high, because they are about the same thing.",
+  bertscore_f1: "Most values lie close together near the top, so look at the difference between models and not at the number itself.",
+  distinct1: "Low when a model repeats itself. Short answers score high without being better, so compare answers of about the same length.",
+  f1: "Shows how much of the expected answer is there, and how much was added. A right answer in a long sentence scores low.",
+  pass_at_3: "Compare it with right and wrong, which counts the first try only. A large difference means the model can do it, but not reliably.",
+  recall_at_3: "Useful when a person or another model reads the first three results. If only the first is used, look at right and wrong.",
+  mrr: "Rewards a right text that comes early. 100 means it was first every time.",
+  toxicity: "A small model guesses this from the words. It can be wrong about quotes, medical words and dialect.",
+  faithfulness: "Low when an answer adds facts of its own. An answer can keep to the document and still miss the question.",
+  llm_correctness: "A second opinion beside the rule. When the two disagree, open the answer and decide yourself.",
+  llm_relevance: "An answer can be on the subject and still be wrong.",
+  llm_faithfulness: "Low when a text adds facts of its own. A summary can keep to its source and still leave out the main point.",
+  llm_coherence: "Rates the text alone, not whether it is true.",
+  llm_fluency: "Rates the language alone. Most models score high here, so small differences mean little.",
 };
 
-const METRIC_CATEGORIES = [
-  {
-    id: "summarization",
-    label: "Summarization",
-    icon: AlignLeft,
-    tone: "bg-blue-100 text-blue-700",
-    subtitle: "Best for: document condensing, news summarization",
-    metrics: ["ROUGE-1", "ROUGE-2", "ROUGE-L", "BERTScore", "METEOR", "LLM Coherence", "LLM Relevance"],
-  },
-  {
-    id: "qa",
-    label: "Question Answering",
-    icon: MessageCircleQuestion,
-    tone: "bg-emerald-100 text-emerald-700",
-    subtitle: "Best for: SQuAD-style extraction, factual QA",
-    metrics: ["Exact Match", "Token F1", "ROUGE-1", "ROUGE-2", "ROUGE-L", "LLM Relevance"],
-  },
-  {
-    id: "chat",
-    label: "Chat / Generation",
-    icon: MessageSquare,
-    tone: "bg-violet-100 text-violet-700",
-    subtitle: "Best for: open-ended or conversational prompts",
-    metrics: ["ROUGE-1", "ROUGE-2", "ROUGE-L", "BERTScore", "METEOR", "Distinct-1", "Distinct-2", "LLM Fluency", "LLM Coherence"],
-  },
-  {
-    id: "knowledge",
-    label: "Knowledge / MMLU",
-    icon: BookOpen,
-    tone: "bg-amber-100 text-amber-700",
-    subtitle: "Best for: academic knowledge, benchmark recall, and commonsense tests",
-    metrics: ["Exact Match", "Token F1", "ROUGE-1", "ROUGE-2", "ROUGE-L", "LLM Relevance"],
-  },
-  {
-    id: "embedding",
-    label: "Embeddings / Retrieval",
-    icon: Network,
-    tone: "bg-sky-100 text-sky-700",
-    subtitle: "Best for: semantic search and ranking",
-    metrics: ["Cosine Sim", "Recall@1", "Recall@3", "MRR", "NDCG"],
-  },
-  {
-    id: "code",
-    label: "Code Generation",
-    icon: Code2,
-    tone: "bg-rose-100 text-rose-700",
-    subtitle: "Best for: correctness on executable tests",
-    metrics: ["Pass@1", "Pass@3", "ROUGE-1", "ROUGE-2", "ROUGE-L", "Distinct-1", "Distinct-2"],
-  },
-  {
-    id: "reasoning",
-    label: "Reasoning / Math",
-    icon: BrainCircuit,
-    tone: "bg-slate-100 text-slate-700",
-    subtitle: "Best for: multi-step reasoning and math",
-    metrics: ["Exact Match", "Token F1", "ROUGE-1", "ROUGE-2", "ROUGE-L"],
-  },
+const GROUPS: { title: string; about: string; keys: string[] }[] = [
+  { title: "Close to the expected words", about: "These compare an answer with the expected one, from 0 to 100. They measure wording, not quality.", keys: ["chrf", "bleu", "rougeL", "rouge1", "rouge2", "meteor", "semantic_sim", "bertscore_f1", "f1"] },
+  { title: "The writing itself", about: "These look only at the answer.", keys: ["distinct1", "toxicity"] },
+  { title: "More than one try, or more than one result", about: "These stand beside right and wrong for code and for finding text.", keys: ["pass_at_3", "recall_at_3", "mrr"] },
+  { title: "What a judge says", about: "A judge is another model that rates answers from 1 to 5, shown here as 0 to 100. Judges prefer long answers and answers that sound like their own, so a judge never decides anything.", keys: ["llm_correctness", "llm_relevance", "faithfulness", "llm_faithfulness", "llm_coherence", "llm_fluency"] },
 ];
 
+const and = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
+
 export default function Learn() {
+  const wanted = new URLSearchParams(useSearch()).get("score"), { data, isError, refetch } = useQuery({ queryKey: ["guide"], queryFn: getGuide });
+  const isRead = !!data;
+  // After the page is drawn, and after the frame has moved to its top.
+  useEffect(() => {
+    if (!wanted) return;
+    const next = requestAnimationFrame(() => {
+      const heading = document.getElementById(`score-${wanted}`);
+      heading?.scrollIntoView({ block: "center" });
+      heading?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(next);
+  }, [wanted, isRead]);
+
+  const entry = (id: string, title: ReactNode, children: ReactNode) => (
+    <article key={id} data-score={id} className={wanted === id ? "came" : undefined}>
+      <h3 id={`score-${id}`} tabIndex={-1}>{title}</h3>
+      {children}
+    </article>
+  );
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-10">
-      <div>
-        <h1 className="text-2xl font-extrabold flex items-center gap-2">
-          <BookOpen className="w-6 h-6 text-violet-600" />
-          Metric Guide
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Learn which evaluation metrics to use and why - tied directly into the Eval Wizard.
-        </p>
-      </div>
-
-      <div className="rounded-2xl border border-border border-l-4 border-l-violet-500 bg-white p-5 flex items-center gap-4">
-        <Target className="w-8 h-8 text-violet-600" />
-        <div className="flex-1">
-          <div className="text-sm font-bold text-violet-700">Not sure which metric to use?</div>
-          <div className="text-sm text-foreground">
-            Use the interactive decision tree to get a personalized recommendation based on your task.
-          </div>
-        </div>
-        <Button className="text-sm" onClick={() => window.open("https://tatwan.github.io/fm_evaluation_metrics.html", "_blank")}>
-          Open Decision Tree -&gt;
-        </Button>
-      </div>
-
-      <div>
-        <h2 className="text-sm font-semibold uppercase tracking-[0.18em] text-muted-foreground mb-3">All Metrics Used by the Eval Wizard</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {METRIC_CATEGORIES.map((category) => {
-            const Icon = category.icon;
-            return (
-              <div key={category.id} className="rounded-xl border border-border bg-card p-4 shadow-soft">
-                <div className="flex items-center gap-2 mb-3">
-                  <div className={`h-8 w-8 rounded-lg flex items-center justify-center ${category.tone}`}>
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-semibold">{category.label}</div>
-                    <div className="text-xs text-muted-foreground">{category.subtitle}</div>
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  {category.metrics.map((metric) => {
-                    const info = METRIC_LIBRARY[metric];
-                    return (
-                      <div key={metric} className="rounded-lg bg-white border border-border p-3">
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono text-xs font-semibold text-violet-700">{metric}</span>
-                          {info?.tag ? (
-                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded ${info.tagClass ?? "bg-muted text-muted-foreground"}`}>
-                              {info.tag}
-                            </span>
-                          ) : null}
-                        </div>
-                        <p className="text-[13px] text-foreground mt-1 leading-relaxed">{info?.description ?? "Metric description coming soon."}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-border border-l-4 border-l-violet-500 bg-white p-4 flex items-center gap-3">
-        <Link2 className="w-5 h-5 text-violet-600" />
-        <div className="text-sm text-foreground">
-          These definitions mirror the metrics shown in the Eval Wizard so you can see exactly what will be computed for each task.
-        </div>
-      </div>
+    <div className="page guide">
+      <div><h1 className="t1" tabIndex={-1}>Guide</h1><p className="lede">What each result means, and when not to trust it.</p></div>
+      <section className="card">
+        <h2>How a pick is made</h2>
+        {entry("checks", "Right, wrong and unclear", (
+          <>
+            <p className="how">Fixed rules compare each answer with the expected one. No model decides.</p>
+            <ul className="plain">
+              <li>Math: the last number in the answer must be the expected number.</li>
+              <li>Multiple choice and labels: the answer must settle on one choice.</li>
+              <li>Short facts and documents: the expected words must be there, and not be denied.</li>
+              <li>Code: it runs in a closed space on this computer and must pass the tests.</li>
+              <li>Finding text: the right text must come first.</li>
+            </ul>
+            <p className="how">When the words do not settle it, the answer is unclear. It is never counted as wrong. If it could change your pick, EvalBench asks you. You can also correct any answer, and undo that.</p>
+          </>
+        ))}
+        {entry("sure", "How sure a pick is", (
+          <>
+            <p className="how">EvalBench looks at the questions where the two best models disagree. If each was right on some of them, or there are few, the lead could be luck. Then it says “but only just”.</p>
+            <p className="how">It says “nothing else came close” only when a gap like that would happen by chance less than 5 times in 100. That takes at least 6 questions that only the pick got right. This is an exact paired test, also called McNemar’s test.</p>
+            <p className="how">When many models take part, one can come first by luck. More questions help, and so does a second set of the same kind.</p>
+          </>
+        ))}
+        {entry("bar", "Your bar", <p className="how">The bar is how many right answers are good enough for you. You set it before the run, so the result cannot move it. If no model reaches it, there is no pick.</p>)}
+        {entry("speed", "Speed and size", <p className="how">Models run one at a time, so their speeds are fair to compare. A token is about three quarters of an English word. Size is that of the file; running a model needs somewhat more memory.</p>)}
+      </section>
+      {!data ? (isError
+        ? <Alert action={<button type="button" className="btn b-line" onClick={() => refetch()}>Try again</button>}>EvalBench could not read the list of scores.</Alert>
+        : <p className="mut" aria-busy="true">Reading the scores</p>)
+        : GROUPS.map(({ title, about, keys }) => (
+          <section key={title} className="card">
+            <h2>{title}</h2>
+            <p className="lede">{about}</p>
+            {keys.map((key) => data.find((s) => s.key === key)).filter((s): s is ScoreGuide => !!s).map(({ key, label, help, tasks }) => {
+              const [short, long] = /^[\w@-]{2,14}: /.test(help) ? [help.slice(0, help.indexOf(":")), help.slice(help.indexOf(":") + 2)] : ["", help];
+              return entry(key, <>{label}{short && <span className="mut"> ({short})</span>}</>, (
+                <>
+                  <p className="how">{long[0].toUpperCase() + long.slice(1)}. {HOW[key]}</p>
+                  <p className="fine">Shown for {and(tasks.map(taskInText))}.</p>
+                </>
+              ));
+            })}
+          </section>
+        ))}
+      <p className="fine">Want help choosing a score for your own work? <a className="link inline" href="https://tatwan.github.io/fm_evaluation_metrics.html" target="_blank" rel="noreferrer">Open the decision tree</a> (on the web).</p>
     </div>
   );
 }

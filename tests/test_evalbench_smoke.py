@@ -18,45 +18,6 @@ def test_eval_run_create_requires_model_ids(client):
     assert response.status_code == 400
 
 
-def test_eval_stats_excludes_error_rows(client, db):
-    model = db_models.Model(name="llama-test")
-    run = db_models.EvalRun(status="completed", config_json={"taskType": "qa"})
-    db.add_all([model, run])
-    db.commit()
-    db.refresh(model)
-    db.refresh(run)
-
-    db.add_all(
-        [
-            db_models.EvalResult(
-                run_id=run.id,
-                model_id=model.id,
-                metric_name="exact_match",
-                score=1.0,
-                error=False,
-            ),
-            db_models.EvalResult(
-                run_id=run.id,
-                model_id=model.id,
-                metric_name="exact_match",
-                score=0.0,
-                error=True,
-            ),
-        ]
-    )
-    db.commit()
-
-    response = client.get(f"/api/eval-runs/{run.id}/stats")
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert len(payload) == 1
-    assert payload[0]["modelId"] == model.id
-    assert payload[0]["metricName"] == "exact_match"
-    assert payload[0]["mean"] == 1.0
-    assert payload[0]["count"] == 1
-
-
 def test_evaluate_with_llm_without_judge_config_returns_helpful_message(db):
     score, rationale = evaluate_with_llm(
         db,
@@ -180,24 +141,11 @@ def test_legacy_custom_named_dataset_with_curated_inline_source_is_deletable(cli
 
 
 def test_seeded_builtin_dataset_stays_protected_from_delete(client, db):
-    dataset = db_models.GoldenDataset(
-        name="EvalBench MMLU (Subset)",
-        source="curated-inline",
-        schema_version=1,
-    )
-    db.add(dataset)
-    db.flush()
-    db.add(
-        db_models.GoldenItem(
-            dataset_id=dataset.id,
-            input="Question",
-            expected_output="Answer",
-        )
-    )
-    db.commit()
-    db.refresh(dataset)
+    dataset_seeder.seed_if_empty(db)
+    seeded = storage.built_in_dataset_ids(db)
+    assert seeded
 
-    response = client.delete(f"/api/datasets/{dataset.id}")
+    response = client.delete(f"/api/datasets/{min(seeded)}")
 
     assert response.status_code == 400
     assert "built-in datasets cannot be deleted" in response.json()["detail"].lower()
@@ -365,7 +313,7 @@ def test_settings_connection_test_accepts_unsaved_openai_override(client):
     assert response.status_code == 200
     payload = response.json()
     assert payload["ok"] is True
-    assert "look ready" in payload["message"].lower()
+    assert "looks right" in payload["message"]
 
     settings = client.get("/api/settings")
     assert settings.status_code == 200
@@ -446,32 +394,6 @@ def test_create_eval_run_populates_typed_config_metadata(client, db):
     assert payload["configJson"]["benchmarkKeys"] == ["qa"]
     assert payload["configJson"]["judgeModel"] == "gpt-4o-mini"
     assert payload["configJson"]["judgeProvider"] == "openai"
-
-
-def test_get_random_model_pair_uses_only_non_embedding_models(db):
-    models = [
-        db_models.Model(name="nomic-embed-text"),
-        db_models.Model(name="llama3.2"),
-        db_models.Model(name="mistral-small"),
-    ]
-    db.add_all(models)
-    db.commit()
-
-    pair = storage.get_random_model_pair(db)
-
-    assert pair is not None
-    assert pair[0].id != pair[1].id
-    assert "embed" not in pair[0].name
-    assert "embed" not in pair[1].name
-
-
-def test_get_model_pair_by_ids_rejects_embedding_models(db):
-    embed_model = db_models.Model(name="nomic-embed-text-test")
-    text_model = db_models.Model(name="llama3.2-test")
-    db.add_all([embed_model, text_model])
-    db.commit()
-
-    assert storage.get_model_pair_by_ids(db, embed_model.id, text_model.id) is None
 
 
 def test_arena_leaderboard_hides_zero_game_seed_ratings(db):
@@ -595,28 +517,6 @@ def test_bertscore_retries_without_baseline(monkeypatch):
     assert calls == [True, False]
 
 
-def test_save_eval_result_persists_error_rows(db):
-    model = db_models.Model(name="cloud-speed-test")
-    run = db_models.EvalRun(status="failed", config_json={"taskType": "summarization"})
-    db.add_all([model, run])
-    db.commit()
-    db.refresh(model)
-    db.refresh(run)
-
-    result = storage.save_eval_result(
-        db,
-        run_id=run.id,
-        model_id=model.id,
-        metric_name="bertscore_f1",
-        score=0.0,
-        raw_output="Cloud failure",
-        error=True,
-    )
-
-    assert result.error is True
-    assert result.raw_output == "Cloud failure"
-
-
 def test_evaluate_with_llm_retries_with_max_completion_tokens(db):
     existing = db.query(db_models.Setting).filter_by(key="judge_model").first()
     if existing:
@@ -726,7 +626,10 @@ def test_rag_metrics_include_rationale():
     assert "Justification:" in judged.rationale
 
 
-def test_get_models_includes_is_installed_flag(client, db):
+def test_get_models_includes_is_installed_flag(client, db, monkeypatch):
+    async def none_installed():
+        return []
+    monkeypatch.setattr("backend.routers.models.list_models", none_installed)
     model = db_models.Model(name="test-custom-model", family="llama")
     db.add(model)
     db.commit()
@@ -738,7 +641,7 @@ def test_get_models_includes_is_installed_flag(client, db):
     matched = [m for m in payload if m["id"] == model.id]
     assert len(matched) == 1
     assert "isInstalled" in matched[0]
-    # Since test-custom-model is not in local mock Ollama, it should be False
+    # Ollama is running and does not have it.
     assert matched[0]["isInstalled"] is False
 
 

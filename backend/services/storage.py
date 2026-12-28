@@ -1,7 +1,9 @@
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
-from sqlalchemy import func, or_
+from sqlalchemy import func
 from backend import models as db_models
+from backend.services.dataset_seeder import is_shipped
+from backend.services.task_info import BUILT_IN, task_of
 
 BUILT_IN_DATASET_BASELINES: dict[str, int] = {
     "EvalBench Summarization Quick v1": 1,
@@ -33,29 +35,41 @@ def get_all_models(db: Session) -> list[db_models.Model]:
     return db.query(db_models.Model).all()
 
 
-def upsert_models_from_ollama(db: Session, ollama_models: list[dict]) -> list[db_models.Model]:
-    """Sync models from Ollama into the DB (insert if new, skip if exists)."""
-    for m in ollama_models:
+def add_new_models(db: Session, ollama_models: list[dict] | None) -> None:
+    """Give every model that Ollama has a row. Removes nothing."""
+    known = {name for (name,) in db.query(db_models.Model.name)}
+    new = [m for m in ollama_models or [] if m.get("name", "") not in known]
+    if not new:
+        return
+    for m in new:
         name = m.get("name", "")
-        existing = db.query(db_models.Model).filter_by(name=name).first()
-        if not existing:
-            details = m.get("details", {})
-            size_bytes = m.get("size", 0)
-            new_model = db_models.Model(
-                name=name,
-                family=details.get("family"),
-                params=details.get("parameter_size"),
-                quantization=details.get("quantization_level"),
-                size_gb=round(size_bytes / 1_000_000_000, 2) if size_bytes else None,
-            )
-            db.add(new_model)
-            # Also initialise ELO rating
-            db.flush()  # get the new model id
-            elo = db_models.EloRating(model_id=new_model.id, rating=1200, games_played=0)
-            db.add(elo)
+        details = m.get("details", {})
+        size_bytes = m.get("size", 0)
+        new_model = db_models.Model(
+            name=name,
+            family=details.get("family"),
+            params=details.get("parameter_size"),
+            quantization=details.get("quantization_level"),
+            size_gb=round(size_bytes / 1_000_000_000, 2) if size_bytes else None,
+        )
+        db.add(new_model)
+        # Also initialise ELO rating
+        db.flush()  # get the new model id
+        elo = db_models.EloRating(model_id=new_model.id, rating=1200, games_played=0)
+        db.add(elo)
+    db.commit()
+
+
+def upsert_models_from_ollama(db: Session, ollama_models: list[dict] | None) -> list[db_models.Model]:
+    """Sync models from Ollama into the DB (insert if new, skip if exists). None (Ollama is off) changes nothing."""
+    if ollama_models is None:
+        return get_all_models(db)
+    add_new_models(db, ollama_models)
     # ── Cleanup stale models ──
     # If a model was deleted from Ollama, remove it from the DB if it has no foreign key references.
     active_names = {m.get("name", "") for m in ollama_models}
+    # A run names its models before they have answered. A number that is free would go to the next new model.
+    named = {id_ for (config,) in db.query(db_models.EvalRun.config_json) for id_ in (config or {}).get("modelIds") or []}
     all_models = db.query(db_models.Model).all()
     for model in all_models:
         if model.name not in active_names:
@@ -65,7 +79,7 @@ def upsert_models_from_ollama(db: Session, ollama_models: list[dict]) -> list[db
                 (db_models.ArenaBattle.model_b_id == model.id)
             ).first() is not None
             has_answers = db.query(db_models.Answer).filter_by(model_id=model.id).first() is not None
-            if not has_results and not has_battles and not has_answers:
+            if not has_results and not has_battles and not has_answers and model.id not in named:
                 db.query(db_models.EloRating).filter_by(model_id=model.id).delete()
                 db.delete(model)
 
@@ -75,45 +89,16 @@ def upsert_models_from_ollama(db: Session, ollama_models: list[dict]) -> list[db
 
 # ─── Arena ────────────────────────────────────────────────
 
-def get_random_model_pair(db: Session, installed_names: set[str] | None = None) -> tuple[db_models.Model, db_models.Model] | None:
-    query = db.query(db_models.Model).filter(
-        ~db_models.Model.name.ilike("%embed%"),
-    )
-    if installed_names is not None:
-        query = query.filter(
-            or_(
-                db_models.Model.family == "cloud",
-                db_models.Model.name.in_(installed_names),
-            )
-        )
-    models = query.order_by(func.random()).limit(2).all()
-    if len(models) < 2:
-        return None
-    return models[0], models[1]
-
-
-def get_model_pair_by_ids(
-    db: Session,
-    model_a_id: int,
-    model_b_id: int,
-) -> tuple[db_models.Model, db_models.Model] | None:
-    if model_a_id == model_b_id:
-        return None
-    models = (
-        db.query(db_models.Model)
-        .filter(db_models.Model.id.in_([model_a_id, model_b_id]))
-        .all()
-    )
-    if len(models) != 2:
-        return None
-    model_map = {model.id: model for model in models}
-    model_a = model_map.get(model_a_id)
-    model_b = model_map.get(model_b_id)
-    if not model_a or not model_b:
-        return None
-    if "embed" in model_a.name.lower() or "embed" in model_b.name.lower():
-        return None
-    return model_a, model_b
+def votes_per_model(db: Session) -> dict[int, dict[str, int]]:
+    """Blind votes each model won, out of all it was in. A tie is a vote that was not won."""
+    votes: dict[int, dict[str, int]] = {}
+    battle = db_models.ArenaBattle
+    for a, b, winner in db.query(battle.model_a_id, battle.model_b_id, battle.winner):
+        for model_id, side in ((a, "model_a"), (b, "model_b")):
+            count = votes.setdefault(model_id, {"won": 0, "total": 0})
+            count["total"] += 1
+            count["won"] += winner == side
+    return votes
 
 
 def record_arena_battle(
@@ -191,7 +176,7 @@ def get_arena_leaderboard(db: Session) -> list[dict]:
 # ─── Eval Runs ────────────────────────────────────────────
 
 def get_all_eval_runs(db: Session) -> list[db_models.EvalRun]:
-    return db.query(db_models.EvalRun).order_by(db_models.EvalRun.timestamp.desc()).all()
+    return db.query(db_models.EvalRun).order_by(db_models.EvalRun.timestamp.desc(), db_models.EvalRun.id.desc()).all()
 
 
 def create_eval_run(db: Session, config: dict) -> db_models.EvalRun:
@@ -212,43 +197,6 @@ def get_eval_run(db: Session, run_id: int) -> db_models.EvalRun | None:
 
 def get_eval_results(db: Session, run_id: int) -> list[db_models.EvalResult]:
     return db.query(db_models.EvalResult).filter_by(run_id=run_id).all()
-
-def get_all_eval_results(db: Session) -> list[db_models.EvalResult]:
-    return db.query(db_models.EvalResult).all()
-
-
-def save_eval_result(
-    db: Session,
-    run_id: int,
-    model_id: int,
-    metric_name: str,
-    score: float,
-    raw_output: str | None = None,
-    error: bool = False,
-    item_id: int | None = None,
-) -> db_models.EvalResult:
-    result = db_models.EvalResult(
-        run_id=run_id,
-        model_id=model_id,
-        metric_name=metric_name,
-        score=score,
-        error=error,
-        raw_output=raw_output,
-        item_id=item_id,
-    )
-    db.add(result)
-    db.commit()
-    db.refresh(result)
-    return result
-
-
-def update_eval_run_status(db: Session, run_id: int, status: str):
-    run = db.query(db_models.EvalRun).filter_by(id=run_id).first()
-    if run:
-        run.status = status
-        db.commit()
-        db.refresh(run)
-    return run
 
 
 # ─── Datasets ─────────────────────────────────────────────
@@ -280,8 +228,44 @@ def normalized_dataset_source(name: str, source: str | None, schema_version: int
     return "curated-inline"
 
 
-def is_builtin_dataset_record(dataset: db_models.GoldenDataset) -> bool:
-    return normalized_dataset_source(dataset.name, dataset.source, dataset.schema_version) == "curated-inline"
+def built_in_dataset_ids(db: Session, dataset_id: int | None = None) -> set[int]:
+    """Datasets whose questions are the ones EvalBench shipped. An edited copy is not one of them."""
+    wanted = db.query(db_models.GoldenDataset.id, db_models.GoldenDataset.name).filter(db_models.GoldenDataset.name.in_(BUILT_IN))
+    if dataset_id is not None:
+        wanted = wanted.filter(db_models.GoldenDataset.id == dataset_id)
+    names = {id_: name for id_, name in wanted}
+    item = db_models.GoldenItem
+    questions: dict[int, list] = {}
+    for id_, *question in (
+        db.query(item.dataset_id, item.input, item.expected_output, item.context)
+        .filter(item.dataset_id.in_(names)).order_by(item.id)
+    ):
+        questions.setdefault(id_, []).append(question)
+    return {id_ for id_, rows in questions.items() if is_shipped(names[id_], rows)}
+
+
+def dataset_titles(db: Session, dataset_id: int | None = None) -> dict[int, str]:
+    """What each dataset is called on screen."""
+    built_in = built_in_dataset_ids(db, dataset_id)
+    names = db.query(db_models.GoldenDataset.id, db_models.GoldenDataset.name)
+    if dataset_id is not None:
+        names = names.filter(db_models.GoldenDataset.id == dataset_id)
+    return {id_: BUILT_IN[name].title if id_ in built_in else name for id_, name in names}
+
+
+def runs_per_dataset(db: Session) -> dict[int, int]:
+    """How many runs used each dataset. Old runs say so only through their scores."""
+    runs: dict[int, set[int]] = {}
+    for table in (db_models.EvalResult, db_models.Answer):
+        for dataset_id, run_id in (
+            db.query(db_models.GoldenItem.dataset_id, table.run_id)
+            .join(table, table.item_id == db_models.GoldenItem.id).distinct()
+        ):
+            runs.setdefault(dataset_id, set()).add(run_id)
+    for run_id, config in db.query(db_models.EvalRun.id, db_models.EvalRun.config_json):
+        if (config or {}).get("datasetId"):
+            runs.setdefault(config["datasetId"], set()).add(run_id)
+    return {dataset_id: len(found) for dataset_id, found in runs.items()}
 
 
 def repair_legacy_dataset_sources(db: Session) -> None:
@@ -317,6 +301,7 @@ def create_dataset(
     name: str,
     source: str | None,
     items: list[dict],
+    task: str | None = None,
 ) -> db_models.GoldenDataset:
     existing_version = (
         db.query(func.max(db_models.GoldenDataset.schema_version))
@@ -329,6 +314,7 @@ def create_dataset(
         name=name,
         source=source,
         schema_version=next_version,
+        task=task or task_of(name, source),
     )
     db.add(dataset)
     db.flush()
@@ -350,15 +336,8 @@ def create_dataset(
     return dataset
 
 
-def dataset_has_results(db: Session, dataset_id: int) -> bool:
-    return any(
-        db.query(table.id)
-        .join(db_models.GoldenItem, table.item_id == db_models.GoldenItem.id)
-        .filter(db_models.GoldenItem.dataset_id == dataset_id)
-        .first()
-        is not None
-        for table in (db_models.EvalResult, db_models.Answer)
-    )
+def dataset_is_used(db: Session, dataset_id: int) -> bool:
+    return bool(runs_per_dataset(db).get(dataset_id))
 
 
 def delete_dataset(db: Session, dataset_id: int) -> db_models.GoldenDataset | None:

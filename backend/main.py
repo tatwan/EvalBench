@@ -5,9 +5,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.database import engine, Base, SessionLocal
 from backend.routers import ollama as ollama_router
 from backend.routers import models as models_router
+from backend.routers import answers as answers_router
 from backend.routers import arena as arena_router
+from backend.routers import guide as guide_router
+from backend.routers import comparison as comparison_router
 from backend.routers import eval_runs as eval_runs_router
-from backend.routers import eval_results as eval_results_router
 from backend.routers import datasets as datasets_router
 from backend.routers import settings as settings_router
 from backend.services import dataset_seeder
@@ -97,9 +99,7 @@ async def lifespan(app: FastAPI):
         dataset_seeder.seed_if_empty(db)
         storage.repair_legacy_dataset_sources(db)
         # Auto-sync Ollama models on startup so the UI shows them immediately
-        ollama_models = await list_models()
-        if ollama_models:
-            storage.upsert_models_from_ollama(db, ollama_models)
+        storage.upsert_models_from_ollama(db, await list_models())
         # Pre-load METEOR scorer so NLTK downloads happen at startup, not during eval runs.
         # Intentionally synchronous — consistent with other blocking startup ops above (seed, migrations).
         meteor_scoring.warm_up()
@@ -122,6 +122,8 @@ app.include_router(ollama_router.router)
 app.include_router(models_router.router)
 app.include_router(arena_router.router)
 app.include_router(eval_runs_router.router)
-app.include_router(eval_results_router.router)
+app.include_router(answers_router.router)
+app.include_router(comparison_router.router)
 app.include_router(datasets_router.router)
+app.include_router(guide_router.router)
 app.include_router(settings_router.router)

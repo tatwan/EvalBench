@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from backend.services import generate
+from backend.services.dataset_seeder import SUMMARIZATION_ITEMS
 from backend.services.generate import Settings, ask, build_prompt
 
 pytestmark = pytest.mark.asyncio
@@ -90,6 +91,26 @@ class FakeOpenAI:
 async def test_rag_prompt_contains_document():
     assert build_prompt("rag", "Capital?", "Paris is the capital.") == (
         "Use only this document to answer.\n\nDocument:\nParis is the capital.\n\nQuestion: Capital?")
+
+
+async def test_summary_prompt_asks():
+    assert build_prompt("summarization", "Text.", None) == "Summarise this in one or two sentences.\n\nText."
+
+
+@pytest.mark.parametrize("question", [
+    "Summarize: Text.", "Text.\n\nGive a short summary.", "TL;DR this: Text.", "word " * 200 + "tldr"])
+async def test_question_that_asks_is_left_alone(question):
+    assert build_prompt("summarization", question, None) == question
+
+
+async def test_an_article_about_a_summary_is_still_asked_about():
+    article = "word " * 100 + "The summary was published. " + "word " * 100
+    assert build_prompt("summarization", article, None).startswith("Summarise this")
+
+
+async def test_no_built_in_article_already_asks():
+    for item in SUMMARIZATION_ITEMS:
+        assert build_prompt("summarization", item["input"], None) != item["input"]
 
 
 async def test_other_prompts_are_unchanged():

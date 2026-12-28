@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from backend import models as db_models
+from backend.scoring.answer_check import RULE_VERSION
 from backend.services import answers, storage
 
 _n = itertools.count(1)
@@ -47,7 +48,7 @@ def test_undo_restores_rule(db, asked):
     answers.unsettle(db, a.id)
     kept = answers.decision(db, a.id)
     assert (kept.result, kept.decided_by, kept.reason, kept.found) == ("unclear", "rule", "No match", "Rome")
-    assert kept.rule_version == 1
+    assert kept.rule_version == RULE_VERSION
 
 
 def test_newest_rule_wins(db, asked):
@@ -103,9 +104,9 @@ def test_one_answer_per_question_and_trial(db, asked):
 
 def test_dataset_in_use_blocked_by_answers(db, client, asked):
     dataset_id = asked[2].id
-    assert not storage.dataset_has_results(db, dataset_id)
+    assert not storage.dataset_is_used(db, dataset_id)
     save(db, asked)
-    assert storage.dataset_has_results(db, dataset_id)
+    assert storage.dataset_is_used(db, dataset_id)
     assert client.delete(f"/api/datasets/{dataset_id}").status_code == 400
 
 
