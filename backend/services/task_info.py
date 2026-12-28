@@ -102,7 +102,7 @@ SCORE_WORDS: dict[str, tuple[str, str]] = {
 SCORES_SHOWN: dict[str, tuple[str, ...]] = {
     "translation": ("chrf", "bleu", "meteor", "semantic_sim"),
     "summarization": ("rougeL", "rouge1", "rouge2", "meteor", "bertscore_f1", "semantic_sim",
-                      "llm_coherence", "llm_relevance", "llm_faithfulness"),
+                      "llm_faithfulness", "llm_coherence", "llm_relevance"),
     "chat": ("distinct1", "llm_fluency", "llm_coherence"),
     "qa": ("f1", "semantic_sim", "llm_correctness", "llm_relevance", "llm_faithfulness"),
     "knowledge": ("llm_correctness", "llm_relevance"),

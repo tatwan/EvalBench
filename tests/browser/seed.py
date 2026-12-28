@@ -101,6 +101,16 @@ class Seeder:
                     self.db.add(db_models.CheckRow(answer_id=saved.id, name=name, result="unchecked", score=score, decided_by="rule"))
         self.db.commit()
 
+    def judge(self, key, scores):
+        """scores: {model: {score: 1 to 5}}, the same for each of its answers."""
+        for answer, name in self.db.query(db_models.Answer, db_models.Model.name).join(
+                db_models.Model, db_models.Model.id == db_models.Answer.model_id).filter(db_models.Answer.run_id == self.runs[key]).all():
+            for score, out_of_five in scores[name].items():
+                self.db.add(db_models.CheckRow(
+                    answer_id=answer.id, name=score, result="unchecked", score=(out_of_five - 1) / 4, decided_by="judge",
+                    reason=f"Justification: An invented reason about {score.removeprefix('llm_')}.\nScore: {out_of_five}"))
+        self.db.commit()
+
     def old_search(self, key, dataset, misses):
         """Finding text, from before answers were kept: only right or wrong is left, and no speed. misses: {model: how many}"""
         items = self.db.query(db_models.GoldenItem).filter_by(dataset_id=dataset.id).order_by(db_models.GoldenItem.id).all()
@@ -159,6 +169,12 @@ def fill(db) -> dict[str, int]:
     news = s.built_in("EvalBench Summarization Quick v1")
     s.run("summaries", news, [(model, speed, "." * 5) for model, speed, _ in pair], scores={
         "rougeL": {middle.name: 0.41, big.name: 0.45}, "rouge1": {middle.name: 0.48, big.name: 0.5}})
+    said = {"llm_faithfulness": (5, 2), "llm_coherence": (4, 4), "llm_relevance": (5, 4)}
+    s.run("judged", news, [(model, speed, "." * 5) for model, speed, _ in pair], scores={"rougeL": {middle.name: 0.41, big.name: 0.45}},
+          judgeSkipped=False, judgeModel="openai::invented-writer")
+    s.judge("judged", {model.name: {name: scores[i] for name, scores in said.items()} for i, (model, *_) in enumerate(pair)})
+    s.run("unjudged", news, [(model, speed, "." * 5) for model, speed, _ in pair], scores={"rougeL": {middle.name: 0.41, big.name: 0.45}},
+          judgeSkipped=False, judgeModel="openai::invented-writer", judgeProblem="OpenAI refused this key. It may be mistyped, switched off, or made for something else.")
     for key in ("old", "old-edit"):
         s.run(key, math, [(middle, 97.5, "1111110111"), (big, 44.0, "1111101011")], evidence="rescored")
     papers = s.built_in("EvalBench RAG v1")

@@ -242,11 +242,11 @@ test("whole page by keyboard", async ({ page }) => {
   for (let i = 0; i < 22; i++) {
     await tab(page);
     stops.push((await at()).split("\n")[0]);
-    if (stops.at(-1) === "Blind vote in the Arena") break;
+    if (stops.at(-1) === "JSON") break;
   }
-  expect(stops.slice(6)).toEqual([
+  expect(stops.slice(10)).toEqual([
     "Any size", "Use this model", "Make it surer", "llama3.2:3b, question 7: wrong, answered 10000, expected 9800", "How sure is this?",
-    "Full answer", "Score is wrong? Mark it right", "How answers are checked", "CSV", "Markdown", "JSON", "Compare two models", "Blind vote in the Arena"]);
+    "Full answer", "Score is wrong? Mark it right", "How answers are checked", "CSV", "Markdown", "JSON"]);
 
   await page.locator("button.cell[tabindex='0']").focus();
   await page.keyboard.press("ArrowRight");
@@ -285,7 +285,7 @@ for (const [name, title] of [
   });
 }
 
-test("the quiet row downloads and leads on", async ({ page }) => {
+test("the quiet row downloads", async ({ page }) => {
   await show(page, "math");
   const more = page.getByRole("navigation", { name: "More from this run" });
   for (const [name, format] of [["CSV", "csv"], ["Markdown", "md"], ["JSON", "json"]]) {
@@ -293,6 +293,4 @@ test("the quiet row downloads and leads on", async ({ page }) => {
     await more.getByRole("link", { name }).click();
     expect((await wait).suggestedFilename()).toBe(`eval_run_${runId("math")}.${format}`);
   }
-  await more.getByRole("link", { name: "Compare two models" }).click();
-  await expect(page).toHaveURL(/\/compare$/);
 });

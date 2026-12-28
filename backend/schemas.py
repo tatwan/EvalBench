@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Any, Optional, Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
+
+from backend.services import providers
 
 
 class CamelModel(BaseModel):
@@ -33,6 +35,11 @@ class ModelOut(CamelModel):
     abilities: list[str] = Field(default_factory=list)  # as Ollama names them; empty when it does not say
     kind: Literal["answers", "embeddings"] = "answers"
     votes: Votes = Field(default_factory=Votes)
+
+    @field_validator("name")
+    @classmethod
+    def without_company(cls, name: str) -> str:
+        return providers.shown(name)
 
 
 # --- Eval Runs ---
@@ -98,6 +105,7 @@ class EvalRunCreate(CamelModel):
 
 class JudgeFacts(CamelModel):
     model: str
+    ref: str                        # the same, with its company
     provider: Optional[str] = None  # None: it runs on this computer
     problem: Optional[str] = None   # why it cannot score anything
 
@@ -107,6 +115,7 @@ class NewRunFacts(CamelModel):
     code_problem: Optional[str] = None  # why code cannot be tested here
     judge: Optional[JudgeFacts] = None  # None: it is off in Settings, or none is chosen
     judged_tasks: list[TaskType]        # where a judge gives scores
+    judge_requests: dict[str, int]      # how often it is asked about each answer, by task
     summaries_download: bool            # a first run of summaries fetches a large scoring model
 
 
@@ -140,6 +149,7 @@ class SheetModel(CamelModel):
     tps: Optional[float] = None
     speed_unit: SpeedUnit = "tokens"
     cloud: bool = False
+    ref: Optional[str] = None  # a cloud model with its company, to ask it again
     installed: Optional[bool] = None  # None: Ollama is off, so nobody can tell
     thinks_first: bool = False
 
@@ -169,6 +179,22 @@ class Measure(CamelModel):
     values: dict[int, Optional[float]]  # model id -> average, from 0 to 1
 
 
+class JudgeSheet(CamelModel):
+    """What a judge said about a run, and what is left to ask it."""
+    state: Literal["none", "partly", "done", "going"]
+    model: Optional[str] = None      # whose scores these are, or who was asked and failed
+    scored: int                      # answers with every score
+    total: int                       # answers that can be scored
+    requests: int                    # what is left to ask
+    problem: Optional[str] = None    # why it stopped, or why it was never asked
+    measures: list[Measure]
+    now: Optional[str] = None        # the judge that would be asked now
+    provider: Optional[str] = None   # its company, or None: it runs on this computer
+    why_not: Optional[str] = None    # why it cannot be asked now
+    done: int = 0                    # while it is going: requests answered, of `asking`
+    asking: int = 0
+
+
 class RunSheet(CamelModel):
     run_id: int
     status: str
@@ -187,6 +213,7 @@ class RunSheet(CamelModel):
     measures: list[Measure]
     problems: list[str]
     notes: list[str]
+    judge: Optional[JudgeSheet] = None  # None: nothing to judge here, an old run, or a run that is still going
 
 
 class ComparisonOut(CamelModel):
@@ -201,6 +228,13 @@ class FullItem(CamelModel):
     context: Optional[str] = None
 
 
+class Judged(CamelModel):
+    key: str
+    label: str
+    score: int  # from 1 to 5
+    reason: str
+
+
 class ItemAnswer(CamelModel):
     model_id: int
     answer_id: Optional[int] = None
@@ -213,6 +247,7 @@ class ItemAnswer(CamelModel):
     reason: str = ""
     decided_by: Optional[str] = None
     score: Optional[float] = None
+    judged: list[Judged] = Field(default_factory=list)
 
 
 class ItemAnswers(CamelModel):
@@ -270,14 +305,9 @@ class SettingUpdate(CamelModel):
 
 
 class SettingConnectionTestIn(CamelModel):
-    target: Literal["ollama", "judge", "openai", "anthropic", "gemini", "groq", "grok"]
+    target: Literal["ollama", "judge"]
     ollama_host: str | None = None
     judge_model: str | None = None
-    openai_api_key: str | None = None
-    anthropic_api_key: str | None = None
-    gemini_api_key: str | None = None
-    groq_api_key: str | None = None
-    grok_api_key: str | None = None
 
 
 class SettingConnectionTestOut(CamelModel):
@@ -285,6 +315,29 @@ class SettingConnectionTestOut(CamelModel):
     ok: bool
     message: str
     details: str | None = None
+    sample: str | None = None   # what a judge was asked to score
+    score: int | None = None    # from 1 to 5
+    reason: str | None = None
+
+
+class CloudModelOut(CamelModel):
+    id: str  # with its company
+    label: str
+    created: float | None = None              # seconds
+    price: tuple[float, float] | None = None  # dollars for a million tokens: asked, answered
+    capabilities: list[str]
+
+
+class ProviderOut(CamelModel):
+    id: str
+    name: str
+    has_key: bool
+    state: Literal["no_key", "unchecked", "works", "refused", "no_credit", "not_allowed", "no_model", "private", "busy", "offline", "other"]
+    message: str
+    said: str | None = None
+    checked_at: datetime | None = None
+    read_at: datetime | None = None
+    models: list[CloudModelOut]
 
 
 # --- Run Schemas ---

@@ -20,11 +20,11 @@ from sqlalchemy.orm import Session
 from backend import models as db_models
 from backend.database import SessionLocal
 from backend.scoring import (
-    bertscore, bleu, code_sandbox, distinct, embeddings, exact_match, meteor, rag as rag_scoring, rouge, semantic_sim, toxicity,
+    llm_judge, bertscore, bleu, code_sandbox, distinct, embeddings, exact_match, meteor, rag as rag_scoring, rouge, semantic_sim, toxicity,
 )
 from backend.scoring.answer_check import Check, check_answer
-from backend.scoring.llm_judge import evaluate_with_llm, get_judge_client, get_judge_model_name, judge_is_enabled
-from backend.services import generate, progress
+from backend.scoring.llm_judge import JudgeScore, evaluate_with_llm, get_judge_model_name, judge_is_enabled
+from backend.services import generate, progress, providers
 from backend.services.answers import CORRECT, add_check, missing_pairs, save_answer
 from backend.services.generate import Reply, Settings, ask, build_prompt, embed, is_permanent_error
 
@@ -101,8 +101,47 @@ def _extra_scores(task_type: str, prediction: str, reference: str) -> dict[str, 
     return scores
 
 
-def _get_llm_metrics_for_task(task_type: str) -> list[str]:
-    return [m for m in TASK_METRICS.get(task_type.lower(), []) if m.startswith("llm_")]
+def judge_scores_for(task_type: str) -> list[str]:
+    """What a judge is asked about each answer. In document questions one of them has an older name."""
+    return [m for m in TASK_METRICS.get(task_type.lower(), []) if m.startswith("llm_") or m == "faithfulness"]
+
+
+def judge_asks(db: Session, task_type: str, item: db_models.GoldenItem, text: str, ref: str | None) -> dict[str, Callable[[], JudgeScore]]:
+    """
+    The judge's questions about one answer, by the name of the score. `ref` is the judge this run began with:
+    choosing another in Settings must not send these answers to someone else.
+    """
+    # A summary is judged against its article, which is the question itself.
+    source = item.input if task_type == "summarization" else item.context or item.input
+
+    def faithful() -> JudgeScore:
+        client, judge_model, anthropic_client, missing = llm_judge.get_model_client(db, ref)
+        return rag_scoring.judge_faithfulness(item.context or "", text, client, anthropic_client, judge_model or "", missing)
+    return {name: faithful if name == "faithfulness" else (lambda name=name: evaluate_with_llm(
+        db, name, item.input, text, context_text=source, expected_text=item.expected_output, judge=ref)) for name in judge_scores_for(task_type)}
+
+
+class JudgeWatch:
+    """Sees every reply of a judge, and says when asking further is of no use."""
+    PATIENCE = 3  # failures in a row that might pass, such as a lost connection
+
+    def __init__(self, db: Session, ref: str | None):
+        self.db, self.ref, self.provider = db, ref, providers.split(ref or "")[0]
+        self.key = providers.key_of(db, self.provider)
+        self.in_a_row, self.gave_up, self.worked = 0, False, False
+
+    def saw(self, judged: JudgeScore) -> str | None:
+        """Why it failed, in plain words, or None when it did not."""
+        if not judged.problem:
+            self.in_a_row = 0
+            if judged.score is not None and not self.worked:
+                self.worked = True
+                providers.remember(self.db, self.provider, None, self.key)
+            return None
+        self.in_a_row += 1
+        self.gave_up = judged.problem.permanent or self.in_a_row >= self.PATIENCE
+        providers.remember(self.db, self.provider, judged.problem, self.key)
+        return judged.problem.message
 
 
 # ─── One run ─────────────────────────────────────────────
@@ -119,7 +158,7 @@ class _Run:
     task_type: str
     total: int
     labels: list[str]
-    judge: bool
+    judge: JudgeWatch | None  # None: nobody is asked
     started_at: datetime  # when the run began, also after a retry: with the id, it says which run this is
     settings: Settings
     completed: int = 0
@@ -153,7 +192,7 @@ class _Run:
         item: db_models.GoldenItem | None = None, check: Check | None = None, tps: float | None = None,
     ) -> None:
         active = self.started - self.completed
-        name = model.name if model else None
+        name = providers.shown(model.name) if model else None
         self.save_config(
             totalPairs=self.total, completedPairs=self.completed, startedPairs=self.started, activePairs=active,
             errorCount=self.failures, cacheHits=self.cache_hits, progressPhase=phase, progressMessage=message,
@@ -188,23 +227,16 @@ def _decide(run: _Run, answer: db_models.Answer, check: Check) -> None:
 
 async def _judge(run: _Run, item: db_models.GoldenItem, answer: db_models.Answer, text: str) -> None:
     """Scores shown beside the result. A judge never decides right or wrong."""
-    # A summary is judged against its article, which is the question itself.
-    source = item.input if run.task_type == "summarization" else item.context or item.input
-    asks: dict[str, Callable] = {
-        name: (lambda name=name: evaluate_with_llm(
-            run.db, name, item.input, text, context_text=source, expected_text=item.expected_output))
-        for name in _get_llm_metrics_for_task(run.task_type)
-    }
-    if run.task_type == "rag":
-        def faithful():
-            client, judge_model, anthropic_client, _ = get_judge_client(run.db)
-            return rag_scoring.judge_faithfulness(item.context or "", text, client, anthropic_client, judge_model or "")
-        asks["faithfulness"] = faithful
-    for name, judge in asks.items():
+    for name, judge in judge_asks(run.db, run.task_type, item, text, run.judge.ref).items():
         run.stop_if_asked()
         judged = await asyncio.to_thread(judge)
         # No score means it could not be judged. Every average leaves it out; it is not a zero.
         add_check(run.db, answer.id, name, "judge", "unchecked", score=judged.score, reason=judged.rationale)
+        if problem := run.judge.saw(judged):
+            run.save_config(judgeProblem=problem)
+        if run.judge.gave_up:
+            run.judge = None  # the answers go on; they can be judged later
+            return
 
 
 async def _run_code(run: _Run, model: db_models.Model, item: db_models.GoldenItem, prompt: str, first: Reply,
@@ -222,7 +254,7 @@ async def _run_code(run: _Run, model: db_models.Model, item: db_models.GoldenIte
         if trial:
             if run.status() in (None, "cancel_requested"):
                 break
-            reply = await ask(run.db, model.name, prompt, settings)
+            reply = await ask(run.db, providers.ref_of(model.name, model.family), prompt, settings)
             if reply.status == "failed":
                 break
             answer = _save(run, model, item, reply, trial)
@@ -245,7 +277,7 @@ async def _run_code(run: _Run, model: db_models.Model, item: db_models.GoldenIte
 async def _answer_item(run: _Run, model: db_models.Model, item: db_models.GoldenItem) -> tuple[Reply, Check | None]:
     """Ask one question, and decide and score the answer. Returns the reply and the decision."""
     prompt = build_prompt(run.task_type, item.input, item.context)
-    reply = await ask(run.db, model.name, prompt, run.settings)
+    reply = await ask(run.db, providers.ref_of(model.name, model.family), prompt, run.settings)
     answer = _save(run, model, item, reply)
     run.cache_hits += reply.from_cache
     if reply.refused:
@@ -267,7 +299,7 @@ async def _answer_item(run: _Run, model: db_models.Model, item: db_models.Golden
     try:
         scores.update(await asyncio.to_thread(_extra_scores, run.task_type, text, item.expected_output))
     except Exception as exc:
-        logger.warning(f"Scores for {model.name} on item {item.id} could not be worked out: {exc}")
+        logger.warning(f"Scores for {providers.shown(model.name)} on item {item.id} could not be worked out: {exc}")
     if "f1" in scores and len(item.expected_output.strip(" ().")) == 1:
         del scores["f1"]  # word overlap says nothing about a single letter
         if check and check.result in ("right", "wrong"):
@@ -283,7 +315,7 @@ async def _embed_item(run: _Run, model: db_models.Model, item: db_models.GoldenI
     """Right when the right text ranks first."""
     context = json.loads(item.context or "{}")
     candidates, right_one = context.get("candidates", []), context.get("answer_index", 0)
-    got = await embed(run.db, model.name, [item.input, *candidates])
+    got = await embed(run.db, providers.ref_of(model.name, model.family), [item.input, *candidates])
     speed = len(got.vectors) / got.seconds if got.seconds else None
     reply = Reply(status="failed" if got.error else "answered", error=got.error, digest=got.digest, total_s=got.seconds,
                   tps=speed, settings_used={"speed_unit": "texts per second"})
@@ -316,7 +348,7 @@ async def _run_model(run: _Run, model: db_models.Model, items: list[db_models.Go
     for item in items:
         run.stop_if_asked()
         run.started += 1
-        await run.progress("running", f"{model.name} started item {item.id}.", model, item)
+        await run.progress("running", f"{providers.shown(model.name)} started item {item.id}.", model, item)
         check = speed = None
         try:
             if given_up:
@@ -329,20 +361,20 @@ async def _run_model(run: _Run, model: db_models.Model, items: list[db_models.Go
         except Stopped:
             raise
         except Exception as exc:
-            logger.exception(f"{model.name} on item {item.id} failed")
+            logger.exception(f"{providers.shown(model.name)} on item {item.id} failed")
             run.db.rollback()
             error = str(exc) or type(exc).__name__
 
         if error:
             run.failures += 1
-            run.messages.append(f"{model.name} / item {item.id}: {error}")
+            run.messages.append(f"{providers.shown(model.name)} / item {item.id}: {error}")
             if not given_up:
                 await run.tell("error", error)
                 if is_permanent_error(error):
                     given_up = error
-                    await run.tell("warning", f"{model.name} was rejected. Its remaining questions were skipped.")
+                    await run.tell("warning", f"{providers.shown(model.name)} was rejected. Its remaining questions were skipped.")
         run.completed += 1
-        await run.progress("failed" if error else "running", f"{model.name} finished item {item.id}.", model, item, check, speed)
+        await run.progress("failed" if error else "running", f"{providers.shown(model.name)} finished item {item.id}.", model, item, check, speed)
 
 
 # ─── Getting ready ───────────────────────────────────────
@@ -350,14 +382,15 @@ async def _run_model(run: _Run, model: db_models.Model, items: list[db_models.Go
 def _load_models(db: Session, config: dict) -> list[db_models.Model]:
     """Local models first, then cloud ones, which get a row the first time they are used."""
     local = db.query(db_models.Model).filter(db_models.Model.id.in_(config.get("modelIds", []))).order_by(db_models.Model.id).all()
+    known = {providers.ref_of(m.name, m.family): m for m in db.query(db_models.Model).filter_by(family="cloud")}
     cloud = []
     for name in config.get("cloudModels", []):
-        model = db.query(db_models.Model).filter_by(name=name).first()
-        if not model:
-            model = db_models.Model(name=name, size_gb=0, family="cloud", params="unknown", quantization="none")
-            db.add(model)
+        ref = providers.from_before(name)
+        if ref not in known:
+            known[ref] = db_models.Model(name=ref, size_gb=0, family="cloud", params="unknown", quantization="none")
+            db.add(known[ref])
             db.commit()
-        cloud.append(model)
+        cloud.append(known[ref])
     if not local and not cloud:
         raise ValueError("No valid models were found for this evaluation run.")
     return local + cloud
@@ -376,21 +409,21 @@ def _load_items(db: Session, config: dict, task_type: str) -> list[db_models.Gol
 
 
 def is_judged(task_type: str) -> bool:
-    return bool(_get_llm_metrics_for_task(task_type)) or task_type == "rag"
+    return bool(judge_scores_for(task_type))
 
 
-def _judge_ready(db: Session, task_type: str, wanted: bool = True) -> tuple[bool, str | None]:
-    """Whether judges will run, and if not, why. `wanted` is what was chosen for this run."""
+def _judge_ready(db: Session, task_type: str, wanted: bool = True, ref: str | None = None) -> tuple[bool, str | None]:
+    """Whether judges will run, and if not, why. `wanted` is what was chosen for this run, and `ref` the judge."""
     if not is_judged(task_type):
         return False, None
-    model = get_judge_model_name(db)
+    model = ref or get_judge_model_name(db)
     if not wanted or not judge_is_enabled(db) or not model:
         return False, JUDGE_OFF
-    client, _, anthropic_client, problem = get_judge_client(db)
+    client, _, anthropic_client, problem = llm_judge.get_model_client(db, model)
     if problem:
-        return False, problem
+        return False, f"The judge, {providers.shown(model)}, could not be asked. {problem}"
     if not client and not anthropic_client:
-        return False, f"The judge, {model}, has no key yet. You can add one in Settings."
+        return False, f"The judge, {providers.shown(model)}, is not set up in Settings."
     return True, None
 
 
@@ -451,20 +484,24 @@ async def run_eval(run_id: int, only_missing: bool = False) -> None:
             models, items = _load_models(db, config), _load_items(db, config, task_type)
             todo = {(model.id, item.id) for model in models for item in items}
             settings = Settings(**config["settings"]) if only_missing and config.get("settings") else Settings()
-            judge, skipped = _judge_ready(db, task_type, config.get("useJudge", True))
+            # The judge that was tried when the run was started, even if Settings names another by now.
+            ref = providers.from_before(config["judgeModel"]) if config.get("judgeModel") else get_judge_model_name(db)
+            judge, skipped = _judge_ready(db, task_type, config.get("useJudge", True), ref)
             if only_missing:
                 todo &= missing_pairs(db, row, todo)
                 _clear(db, run_id, todo)
                 # Scores from two judges, or from some answers only, would not compare.
-                if config.get("judgeSkipped") or config.get("judgeModel") != get_judge_model_name(db):
+                before = config.get("judgeModel")
+                if config.get("judgeSkipped") or config.get("judgeProblem") or (before and providers.from_before(before)) != get_judge_model_name(db):
                     judge, skipped = False, config.get("judgeSkipReason")
+            judged_by = {"judgeModel": ref, "judgeProvider": providers.split(ref)[0]} if judge else {}
             run = _Run(db, run_id, task_type, total=len(models) * len(items),
-                       labels=sorted({i.expected_output for i in items}), judge=judge, started_at=started_at,
+                       labels=sorted({i.expected_output for i in items}), judge=JudgeWatch(db, ref) if judge else None, started_at=started_at,
                        settings=settings, refused=dict(config.get("refusedSettings") or {}) if only_missing else {})
             run.completed = run.started = run.total - len(todo)
             run.save_config(
                 datasetId=items[0].dataset_id, datasetItemCount=len(items), settings=asdict(settings), retryCount=0,
-                judgeSkipped=bool(skipped), judgeSkipReason=skipped)
+                judgeSkipped=bool(skipped), judgeSkipReason=skipped, **judged_by)
             if skipped:
                 await run.tell("info", skipped)
             progress.publish(run_id, {"type": "start", "total": run.total, "done": False})

@@ -1,5 +1,6 @@
 from backend import models as db_models
 from backend.scoring import exact_match, rouge, meteor, rag, speed, bertscore
+from backend.scoring import llm_judge
 from backend.scoring.llm_judge import evaluate_with_llm
 from backend.services import dataset_seeder
 from backend.services import storage
@@ -19,7 +20,7 @@ def test_eval_run_create_requires_model_ids(client):
 
 
 def test_evaluate_with_llm_without_judge_config_returns_helpful_message(db):
-    score, rationale = evaluate_with_llm(
+    score, rationale, _ = evaluate_with_llm(
         db,
         metric_name="llm_relevance",
         input_text="What is EvalBench?",
@@ -292,34 +293,6 @@ def test_wipe_data_removes_cloud_models_but_keeps_local_models(client, db):
     assert all(model.family != "cloud" for model in remaining_models)
 
 
-def test_settings_connection_test_validates_openai_key_format(client):
-    response = client.post(
-        "/api/settings/test-connection",
-        json={"target": "openai", "openaiApiKey": "not-a-real-key"},
-    )
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["ok"] is False
-    assert "format looks unusual" in payload["message"].lower()
-
-
-def test_settings_connection_test_accepts_unsaved_openai_override(client):
-    response = client.post(
-        "/api/settings/test-connection",
-        json={"target": "openai", "openaiApiKey": "sk-test-1234567890"},
-    )
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["ok"] is True
-    assert "looks right" in payload["message"]
-
-    settings = client.get("/api/settings")
-    assert settings.status_code == 200
-    assert settings.json() == []
-
-
 def test_seed_built_in_datasets_includes_expanded_gsm8k(db):
     dataset_seeder.seed_if_empty(db)
 
@@ -356,7 +329,8 @@ def test_seed_built_in_datasets_includes_expanded_humaneval(db):
     assert item_count >= 10
 
 
-def test_create_eval_run_populates_typed_config_metadata(client, db):
+def test_create_eval_run_populates_typed_config_metadata(client, db, monkeypatch):
+    monkeypatch.setattr("backend.routers.eval_runs.try_judge", lambda *_: llm_judge.JudgeScore(1.0, "fine"))
     db.add(db_models.Setting(key="judge_model", value="gpt-4o-mini"))
     db.commit()
 
@@ -392,7 +366,7 @@ def test_create_eval_run_populates_typed_config_metadata(client, db):
     assert payload["configJson"]["datasetId"] == dataset.id
     assert payload["configJson"]["datasetItemCount"] == 1
     assert payload["configJson"]["benchmarkKeys"] == ["qa"]
-    assert payload["configJson"]["judgeModel"] == "gpt-4o-mini"
+    assert payload["configJson"]["judgeModel"] == "openai::gpt-4o-mini"
     assert payload["configJson"]["judgeProvider"] == "openai"
 
 
@@ -551,7 +525,7 @@ def test_evaluate_with_llm_retries_with_max_completion_tokens(db):
     original_get_judge_client = llm_judge.get_judge_client
     llm_judge.get_judge_client = lambda _db: (FakeClient(), "gpt-5-mini", None, None)
     try:
-        score, rationale = evaluate_with_llm(db, "llm_relevance", "prompt", "output")
+        score, rationale, _ = evaluate_with_llm(db, "llm_relevance", "prompt", "output")
     finally:
         llm_judge.get_judge_client = original_get_judge_client
 

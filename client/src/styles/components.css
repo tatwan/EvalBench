@@ -24,8 +24,6 @@ svg.i{width:1em;height:1em;flex:none;stroke:currentColor;fill:none;stroke-width:
 .rail a{padding:10px 12px;border-radius:12px;font-weight:500;color:var(--mut);transition:color var(--fast),background var(--fast)}
 .rail a[aria-current]:not(.new){background:var(--tint);color:var(--ink);font-weight:600}
 .rail a:hover{color:var(--ink)}
-.rail .set{margin-top:auto}
-.rail .set svg{display:none}
 .rail .new{background:var(--brand);color:var(--onbrand);text-align:center;border-radius:99px;margin-bottom:12px;font-weight:600}
 .rail .new:hover{color:var(--onbrand);filter:brightness(1.08)}
 .app>main{padding:22px 28px 48px 10px;max-width:1360px;min-width:0}
@@ -185,9 +183,6 @@ details.card{padding:0 18px}
   .brand{padding:0 4px 0 2px}
   .rail a{padding:10px 8px;font-size:14px;white-space:nowrap}
   .rail .new{margin:0 0 0 auto;order:9;padding:10px 12px}
-  .rail .set{margin:0;order:10}
-  .rail .set svg{display:block;width:20px;height:20px}
-  .rail .set span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .app>main{padding:8px 14px 36px}
   .slab{padding:24px 20px;border-radius:20px}
   .card{padding:16px}
@@ -207,7 +202,6 @@ details.card{padding:0 18px}
 @media(max-width:560px) {
   .rail a{padding:10px 6px}
   .rail .new{padding:10px}
-  .brand span{display:none}
   .rows>li{grid-template-columns:minmax(0,1fr)}
   .mrow{grid-template-columns:24px minmax(0,1fr) 66px}
   .mrow span:last-child{display:none}
@@ -473,12 +467,6 @@ textarea.field{resize:vertical;line-height:1.4;overflow-wrap:anywhere}
 .withbtn .btn{min-height:44px;padding:10px 16px}
 .tested{flex-basis:100%;font-size:14px;overflow-wrap:anywhere}
 .tested:empty{display:none}
-.clouds{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:26px 32px;margin-top:18px}
-.clouds fieldset{min-width:0}
-.clouds .tick{margin-top:4px}
-.haskey{display:flex;gap:4px 14px;align-items:center;flex-wrap:wrap;font-size:14px}
-.picks{max-height:240px;overflow:auto;padding:3px}
-.saving{display:flex;gap:10px 16px;flex-wrap:wrap;align-items:center}
 .field:disabled{opacity:.6}
 .duel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
 .duel h3{overflow-wrap:anywhere}
@@ -508,4 +496,75 @@ textarea.field{resize:vertical;line-height:1.4;overflow-wrap:anywhere}
 @media(max-width:760px) {
   .duel{grid-template-columns:minmax(0,1fr)}
   .duel .out{max-height:320px}
+}
+
+/* ── the menu: every place has a name in it ── */
+.places,.group-of{display:contents}
+.rail .gl{font-size:12.5px;color:var(--mut);padding:14px 12px 2px}
+.menubtn{display:none}
+.flag{position:relative;display:inline-block;width:8px;height:8px;border-radius:99px;background:var(--noi);margin-left:8px;vertical-align:middle}
+.way{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--mut);margin:-6px 0 -10px;overflow-wrap:anywhere}
+.way>*{min-width:0}
+.way a{text-decoration:underline;text-underline-offset:3px;padding:6px 0;color:var(--ink)}
+@media(max-width:1240px) {
+  .rail .gl{display:none}
+  .rail a:not(.new){padding:10px 7px}
+}
+@media(max-width:980px) {
+  .rail{flex-wrap:wrap;gap:6px}
+  .rail .new{order:0;padding:10px 14px}
+  .menubtn{display:inline-flex;padding:9px 16px;min-height:42px;font-size:14px}
+  .places{display:none;flex-basis:100%;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:8px;margin-top:4px}
+  .rail.shown .places{display:grid}
+  .rail .places a{font-size:16px;padding:11px 12px;white-space:normal}
+  .rail .gl{display:block;padding:12px 12px 2px}
+}
+
+/* ── settings in parts, companies and their models ── */
+.parts{display:flex;gap:6px;flex-wrap:wrap}
+.parts a{padding:9px 16px;border-radius:99px;font-weight:600;font-size:14px;color:var(--mut);transition:color var(--fast),background var(--fast)}
+.parts a[aria-current]{background:var(--tint);color:var(--ink)}
+.parts a:hover{color:var(--ink)}
+.saved{font-size:14px;min-height:21px;margin-top:6px;position:sticky;top:8px;z-index:2}
+.saved span:not(:empty){background:var(--card);border-radius:99px;padding:3px 10px;margin-left:-10px}
+.co{border-top:1px solid var(--line)}
+.page .co>summary{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr) 20px;gap:4px 18px;align-items:center;padding:16px 0;list-style:none}
+.co>summary::-webkit-details-marker{display:none}
+.co>summary svg{color:var(--mut);transition:transform var(--fast)}
+.co[open]>summary svg{transform:rotate(180deg)}
+.co>summary .st{font-size:14px;display:flex;gap:2px 12px;flex-wrap:wrap}
+.co>summary .mut{font-weight:400}
+.co .in{display:grid;gap:14px;padding:2px 0 22px;grid-template-columns:minmax(0,1fr)}
+.page .co .in p{color:inherit;padding:0;max-width:none}
+.page .co .in p.mut,.page .co .in p.fine{color:var(--mut)}
+.page .co .in .why{max-width:82ch;padding:12px 14px;color:var(--noteink)}
+.page .co .in .why.ok{background:var(--okb);color:var(--oki)}
+.quoted{overflow-wrap:anywhere}
+.found{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.found>span{flex:1 1 220px}
+.mlist{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:14px}
+.mlist label{display:grid;grid-template-columns:20px minmax(0,1fr) 8em 12.5em;gap:4px 14px;align-items:center;padding:11px 14px;border-top:1px solid var(--line);font-size:14px;cursor:pointer}
+.mlist label:first-child{border:0}
+.mlist input{width:20px;height:20px;accent-color:var(--brand);margin:0}
+.mlist b{font-weight:600;overflow-wrap:anywhere;min-width:0}
+.mlist small{display:block;color:var(--mut);font-size:12.5px;font-weight:400}
+.mlist .r{text-align:right;color:var(--mut)}
+.judgeform{display:grid;gap:12px;margin-top:10px;max-width:660px;grid-template-columns:minmax(0,1fr)}
+
+/* ── what a judge said ── */
+.jr{background:var(--bg);border-radius:14px;padding:12px 14px;margin-top:12px;font-size:14px;overflow-wrap:anywhere}
+.jr>*+*{margin-top:8px}
+.jr .ot{margin:0}
+.jr b{font-weight:600}
+.page .jr summary{padding:6px 0}
+.page .jr details p{color:inherit;padding-bottom:8px}
+@media(max-width:760px) {
+  .page .co>summary{grid-template-columns:minmax(0,1fr) 20px}
+  .co>summary .st{grid-column:1/-1;grid-row:2}
+  .mlist label{grid-template-columns:20px minmax(0,1fr)}
+  .mlist .d{display:none}
+  .mlist .r{grid-column:2;text-align:left}
+  .mlist .r:empty{display:none}
+  .parts{gap:2px}
+  .parts a{padding:9px 12px}
 }

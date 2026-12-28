@@ -1,4 +1,4 @@
-import type { RunSheet, SheetModel, Verdict } from "@/lib/api";
+import type { Company, RunSheet, SheetModel, Verdict } from "@/lib/api";
 
 type Row = [name: string, sizeGb: number | null, tps: number | null, results: string, more?: Partial<SheetModel>];
 const RESULT = { "1": "right", "0": "wrong", u: "unclear", "-": "none" } as const;
@@ -41,3 +41,13 @@ export const SEVEN: Row[] = [
   ["deepseek-coder:1.3b", 0.78, 152, "0001010000"],
   ["functiongemma:latest", 0.3, 178, "0001000000"],
 ];
+
+const NAMES = { openai: "OpenAI", anthropic: "Anthropic", gemini: "Google Gemini", grok: "xAI Grok", groq: "Groq", openrouter: "OpenRouter" };
+
+/** What the server says about every company. The ones in `known` have a key; all of it is invented. */
+export function companies(known: Record<string, Partial<Company>>): Company[] {
+  return Object.entries(NAMES).map(([id, name]) => (id in known
+    ? { id, name, hasKey: true, state: "works", message: `${name} accepts this key.`, said: null, checkedAt: "2026-11-20T09:00:00Z", readAt: "2026-11-20T09:00:00Z", models: [], ...known[id] }
+    : { id, name, hasKey: false, state: "no_key", message: `There is no ${name} key yet.`, said: null, checkedAt: null, readAt: null, models: [] }));
+}
+export const cloudModel = (id: string, more: Partial<Company["models"][number]> = {}) => ({ id, label: id.split("::")[1], created: null, price: null, capabilities: ["text"], ...more });

@@ -42,11 +42,10 @@ test("the runs of one set of questions", async ({ page }) => {
   await expect(rows(page)).toHaveCount((await summaries()).length);
 });
 
-test("no runs yet leads to New run, and the Arena is linked", async ({ page }) => {
+test("no runs yet leads to New run", async ({ page }) => {
   await page.route("**/api/eval-runs/summaries", (r) => r.fulfill({ json: [] }));
   await page.goto("/runs");
   await expect(page.locator("main").getByRole("link", { name: "Start a run" })).toHaveAttribute("href", "/new");
-  await expect(page.getByRole("link", { name: "Blind vote in the Arena" })).toHaveAttribute("href", "/arena");
 });
 
 const choose = async (page: Page, which: "First" | "Second", run: string, name: string) => {
@@ -58,7 +57,7 @@ const choose = async (page: Page, which: "First" | "Second", run: string, name: 
 
 test("compare opens directly and explains a mismatch", async ({ page }) => {
   await page.goto("/compare");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Compare two models");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Side by side");
   await choose(page, "First", "math", "llama3.2:3b");
   await choose(page, "Second", "clear", "smollm2:360m");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Pick llama3.2:3b. Nothing else came close.");
@@ -77,7 +76,7 @@ test("compare opens directly and explains a mismatch", async ({ page }) => {
   await choose(page, "Second", "hundred", "mistral-nemo:latest");
   await expect(page.getByRole("alert")).toContainText("These runs used different questions, so their scores do not compare.");
   await expect(page.locator(".g, .slab")).toHaveCount(0);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Compare two models");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Side by side");
   await choose(page, "Second", "math", "llama3.2:3b");
   await expect(page.getByRole("alert")).toContainText("Choose two different models.");
 });

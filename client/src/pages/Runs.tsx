@@ -31,8 +31,6 @@ export default function Runs() {
               {TASKS.filter((t) => mine.some((r) => r.task === t.id)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           )}
-          <Link className="btn b-line" href="/compare">Compare two models</Link>
-          <Link className="btn b-line" href="/arena">Blind vote in the Arena</Link>
         </div>
       </div>
       {dataset !== null && runs && (

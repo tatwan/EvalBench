@@ -63,7 +63,7 @@ export default function Arena() {
   return (
     <div className="page">
       <div className="top">
-        <div><h1 className="t1" tabIndex={-1}>Arena</h1><p className="lede">Two models answer the same question. You choose the better answer before you see who wrote it.</p></div>
+        <div><h1 className="t1" tabIndex={-1}>Blind vote</h1><p className="lede">Two models answer the same question. You choose the better answer before you see who wrote it.</p></div>
         <Link className="btn b-line" href="/arena/leaderboard">See the ranking</Link>
       </div>
 

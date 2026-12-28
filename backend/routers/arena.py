@@ -9,7 +9,7 @@ from backend.schemas import (
     LeaderboardEntry, ModelOut, EloRatingOut,
 )
 from backend.models import Model
-from backend.services import storage
+from backend.services import providers, storage
 from backend.services.ollama import kind_of, list_models
 from backend.scoring.llm_judge import async_generate_model_output, has_key
 
@@ -31,7 +31,7 @@ def _can_answer(db: Session, ollama_models: list[dict] | None) -> list[Model]:
     """Models on this computer that write answers, and cloud models with a key."""
     abilities = {m.get("name", ""): m.get("capabilities") for m in ollama_models or []}
     return [m for m in storage.get_all_models(db) if (
-        has_key(db, m.name) if m.family == "cloud"
+        has_key(db, providers.ref_of(m.name, m.family)) if m.family == "cloud"
         else m.name in abilities and kind_of(m.name, m.family, abilities[m.name]) == "answers")]
 
 
@@ -64,7 +64,7 @@ async def get_matchup(
     prompt = (prompt or "").strip() or random.choice(ARENA_PROMPTS)
 
     # Both at once: nobody measures speed here.
-    a, b = await asyncio.gather(*(async_generate_model_output(db, m.name, prompt) for m in (model_a, model_b)))
+    a, b = await asyncio.gather(*(async_generate_model_output(db, providers.ref_of(m.name, m.family), prompt) for m in (model_a, model_b)))
 
     def said(result: dict) -> tuple[str, str | None]:
         text = (result.get("response") or "").strip() if result["ok"] else ""

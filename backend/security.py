@@ -25,6 +25,7 @@ SENSITIVE_KEYS: frozenset[str] = frozenset({
     "gemini_api_key",
     "groq_api_key",
     "grok_api_key",   # legacy name kept for backward compat
+    "openrouter_api_key",
     "huggingface_token",
 })
 

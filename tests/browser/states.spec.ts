@@ -1,7 +1,7 @@
 /** Every state a page can be in, narrow and wide, light and dark: contrast, size of text, room for it, and larger text. */
 import type { Page } from "@playwright/test";
 import { API, expect, ollama, quiet, runId, test } from "./helpers";
-import { sheetOf, verdictOf } from "./fixtures";
+import { cloudModel, companies, sheetOf, verdictOf } from "./fixtures";
 
 type Row = Parameters<typeof sheetOf>[0][number];
 const SHOTS = process.env.EVALBENCH_SHOTS; // a folder to keep a picture of each state in
@@ -44,6 +44,15 @@ const STATES: Record<string, [address: () => string, prepare?: (page: Page) => P
   "a model": [() => "/models/2"],
   datasets: [() => "/datasets/11"],
   settings: [() => "/settings"],
+  "keys that work and one that is refused": [() => "/settings/keys", (p) => json(p, "settings/providers", companies({
+    openai: { state: "refused", message: "OpenAI refused this key. It may be mistyped, switched off, or made for something else.", said: "Incorrect API key provided.", readAt: null },
+    grok: { state: "no_credit", message: "xAI Grok says this account has no credit left.", models: [cloudModel("grok::a-model-with-a-very-long-name-that-goes-on-and-on-2026-11-20", { created: 1.79e9, price: [2, 10] })] },
+    openrouter: { state: "works", models: [cloudModel("openrouter::birch/writer:free", { label: "Birch Writer", price: [0, 0], created: 1.79e9 })] } }))],
+  "settings of the judge": [() => "/settings/judge"],
+  "a judge that is not ready": [() => "/new", (p) => json(p, "eval-runs/facts", {
+    codeProblem: null, judge: { model: "writer-9", ref: "writer-9", provider: null, problem: "Ollama does not answer. Is it running?" }, judgedTasks: ["reasoning"], judgeRequests: { reasoning: 1 }, summariesDownload: false })],
+  "scores by a judge": [() => `/runs/${runId("judged")}`],
+  "a judge that failed": [() => `/runs/${runId("unjudged")}`],
   arena: [() => "/arena"],
   ranking: [() => "/arena/leaderboard"],
   guide: [() => "/guide?score=bleu"],

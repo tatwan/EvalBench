@@ -19,8 +19,8 @@ import Settings from "@/pages/Settings";
 import Verdict from "@/pages/Verdict";
 
 const TITLES: Record<string, string> = {
-  "/": "Home", "/new": "New run", "/runs": "Runs", "/compare": "Compare two models", "/models": "Models", "/datasets": "Datasets",
-  "/settings": "Settings", "/arena": "Arena", "/arena/leaderboard": "Arena ranking", "/guide": "Guide",
+  "/": "Home", "/new": "New run", "/runs": "Runs", "/compare": "Side by side", "/models": "Models", "/datasets": "Datasets",
+  "/settings": "Settings", "/arena": "Blind vote", "/arena/leaderboard": "Ranking", "/guide": "Guide",
 };
 
 /** Addresses from version 1, so old bookmarks still work. */
@@ -32,7 +32,7 @@ function Moved({ to }: { to: string }) {
 function Pages() {
   const [path] = useLocation();
   useEffect(() => {
-    const name = TITLES[path];
+    const name = TITLES[path] ?? (path.startsWith("/settings/") ? TITLES["/settings"] : undefined);
     document.title = name ? `${name} · EvalBench` : "EvalBench";
   }, [path]);
 
@@ -47,7 +47,7 @@ function Pages() {
         <Route path="/compare" component={Compare} />
         <Route path="/models/:id?" component={Models} />
         <Route path="/datasets/:id?" component={Datasets} />
-        <Route path="/settings" component={Settings} />
+        <Route path="/settings/:part?" component={Settings} />
         <Route path="/arena" component={Arena} />
         <Route path="/arena/leaderboard" component={ArenaLeaderboard} />
         <Route path="/guide" component={Learn} />

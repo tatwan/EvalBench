@@ -4,6 +4,7 @@ from typing import Any, NamedTuple, Optional, Tuple
 from sqlalchemy.orm import Session
 from backend.models import Setting
 from backend.security import decrypt_value, is_sensitive
+from backend.services import providers
 from backend.services.ollama import get_ollama_base
 from backend.services.provider_chat import send_chat
 
@@ -14,6 +15,7 @@ class JudgeScore(NamedTuple):
     """A score from 0 to 1, or None when it could not be judged. None is never a zero."""
     score: float | None
     rationale: str
+    problem: providers.Problem | None = None  # why the judge could not be asked at all
 
 
 # Standard Prompt Templates for G-Eval
@@ -88,25 +90,6 @@ Score: <int>"""
 FALSEY_SETTING_VALUES = {"", "0", "false", "no", "off"}
 
 
-def _provider_for_model(model_name: str | None) -> tuple[str | None, str | None]:
-    if not model_name:
-        return None, None
-    # Ollama gives every model a tag, as in gpt-oss:20b. Companies do not, so their names cannot take a local one.
-    if ":" in model_name:
-        return "ollama", model_name
-    if model_name.startswith("groq-"):
-        return "groq", model_name.removeprefix("groq-")
-    if model_name.startswith(("gpt-", "o1", "o3", "o4", "chatgpt-", "text-embedding-")):
-        return "openai", model_name
-    if model_name.startswith("claude-"):
-        return "anthropic", model_name
-    if model_name.startswith("gemini-"):
-        return "gemini", model_name
-    if model_name.startswith("grok-"):
-        return "grok", model_name
-    return "ollama", model_name
-
-
 def _decrypted_settings(db: Session) -> dict[str, str]:
     raw_settings = {s.key: s.value for s in db.query(Setting).all()}
     settings: dict[str, str] = {}
@@ -127,77 +110,45 @@ def judge_is_enabled(db: Session) -> bool:
 
 
 def get_judge_model_name(db: Session) -> str | None:
-    settings = _decrypted_settings(db)
-    judge_model = (settings.get("judge_model") or "").strip()
-    return judge_model or None
+    """The judge chosen in Settings, with its company. None: none is chosen."""
+    judge_model = (_decrypted_settings(db).get("judge_model") or "").strip()
+    return providers.from_before(judge_model) if judge_model else None
 
 
-def get_model_client(db: Session, model_name: str | None) -> Tuple[Optional[Any], Optional[str], Optional[Any], Optional[str]]:
-    """Return a provider client for the requested model id plus the invocation model name."""
-    if not model_name:
+def get_model_client(db: Session, ref: str | None) -> Tuple[Optional[Any], Optional[str], Optional[Any], Optional[str]]:
+    """A client for this model, the name its company knows, Anthropic's own client, and what is missing."""
+    if not ref:
         return None, None, None, None
-
     settings = _decrypted_settings(db)
-    provider, invocation_model = _provider_for_model(model_name)
-    if not provider or not invocation_model:
-        return None, None, None, "Model provider could not be determined."
+    provider, name = providers.split(ref)
+    # Ollama needs no key, and must never get the one of a company.
+    key = "ollama" if provider == "ollama" else (settings.get(f"{provider}_api_key") or "").strip()
+    if not key:
+        return None, name, None, f"There is no {providers.name_of(provider)} key yet. You can add one in Settings."
 
-    base_url = get_ollama_base() + "/v1"
-    api_key = "ollama"  # it needs none, and must never get the key of a company
-
-    if provider == "openai":
-        base_url = "https://api.openai.com/v1"
-        api_key = settings.get("openai_api_key", "")
-    elif provider == "gemini":
-        base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
-        api_key = settings.get("gemini_api_key", "")
-    elif provider == "grok":
-        base_url = "https://api.x.ai/v1"
-        api_key = settings.get("grok_api_key", "")
-    elif provider == "groq":
-        base_url = "https://api.groq.com/openai/v1"
-        api_key = settings.get("groq_api_key", "")
-    elif provider == "anthropic":
-        api_key = settings.get("anthropic_api_key", "")
+    if provider == "anthropic":
         try:
             import anthropic
         except ImportError:
-            return None, invocation_model, None, "The Python package “anthropic” is not installed, and Claude models need it."
-        anthropic_client = anthropic.Anthropic(api_key=api_key)
-        return None, invocation_model, anthropic_client, None
-
+            return None, name, None, "The Python package “anthropic” is not installed, and Claude models need it."
+        own = anthropic.Anthropic(api_key=key, base_url="https://api.anthropic.com")  # or a variable of the computer could send the key elsewhere
+        own.company = provider
+        return None, name, own, None
     try:
         from openai import OpenAI
     except ImportError:
-        return None, invocation_model, None, "The Python package “openai” is not installed, and cloud models need it."
-
-    client = OpenAI(base_url=base_url, api_key=api_key)
-    return client, invocation_model, None, None
+        return None, name, None, "The Python package “openai” is not installed, and cloud models need it."
+    client = OpenAI(base_url=get_ollama_base() + "/v1" if provider == "ollama" else providers.PROVIDERS[provider].chat_url, api_key=key)
+    client.company = provider
+    if provider == "openrouter" and _setting_enabled(settings.get("openrouter_private")):
+        client.extra_body = {"provider": {"data_collection": "deny"}}
+    return client, name, None, None
 
 
 def get_judge_client(db: Session) -> Tuple[Optional[Any], Optional[str], Optional[Any], Optional[str]]:
-    """Return the judge client, invocation model name, optional Anthropic client, and any setup error."""
-    settings = _decrypted_settings(db)
-    if not _setting_enabled(settings.get("judge_enabled"), default=True):
-        return None, None, None, None
+    """The same for the judge. Everything is None when it is off or none is chosen."""
+    return get_model_client(db, get_judge_model_name(db)) if judge_is_enabled(db) else (None, None, None, None)
 
-    judge_model = (settings.get("judge_model") or "").strip()
-    if not judge_model:
-        return None, None, None, None
-
-    provider, invocation_model = _provider_for_model(judge_model)
-    provider_key_map = {
-        "openai": "openai_api_key",
-        "anthropic": "anthropic_api_key",
-        "gemini": "gemini_api_key",
-        "groq": "groq_api_key",
-        "grok": "grok_api_key",
-    }
-    provider_key = provider_key_map.get(provider or "")
-    if provider_key and not (settings.get(provider_key) or "").strip():
-        return None, invocation_model, None, None
-
-    return get_model_client(db, judge_model)
 
 _SCALE = re.compile(r"[(\[]\s*1\s*(?:-|to)\s*5\s*[)\]]", re.I)
 _SCORE = re.compile(r"\bscore\b[^\w\n-]*(\d+(?:\.\d+)?)", re.I)
@@ -214,6 +165,12 @@ def parse_score(reply: str) -> float | None:
     return (float(found[-1]) - 1) / 4
 
 
+def not_set_up(missing: str | None = None) -> JudgeScore:
+    """Nobody can be asked, now or for the next answer."""
+    words = missing or "Judge model not configured in Settings."
+    return JudgeScore(None, words, providers.Problem("no_key", words))
+
+
 def ask_judge(client: Any, anthropic_client: Any, model: str, prompt: str) -> JudgeScore:
     try:
         reply = send_chat(
@@ -221,7 +178,9 @@ def ask_judge(client: Any, anthropic_client: Any, model: str, prompt: str) -> Ju
             thinking_off=True, system="You are a strict and objective evaluator.",
         ).text
     except Exception as error:
-        return JudgeScore(None, f"Judge API Error: {error}")
+        company = getattr(anthropic_client or client, "company", None)
+        problem = providers.explain_error(company if isinstance(company, str) else "ollama", error)
+        return JudgeScore(None, " ".join(filter(None, (problem.message, problem.said))), problem)
     score = parse_score(reply)
     if score is None:
         return JudgeScore(None, f"The judge gave no score that could be read. It said: {reply or 'nothing'}")
@@ -230,13 +189,12 @@ def ask_judge(client: Any, anthropic_client: Any, model: str, prompt: str) -> Ju
 
 def evaluate_with_llm(
     db: Session, metric_name: str, input_text: str, output_text: str, context_text: str = "", expected_text: str = "",
+    judge: str | None = None,
 ) -> JudgeScore:
-    """Score one answer with the judge from Settings. Each criterion gets the material it needs, or is not asked."""
-    client, model, anthropic_client, setup_error = get_judge_client(db)
-    if setup_error:
-        return JudgeScore(None, setup_error)
-    if (not client and not anthropic_client) or not model:
-        return JudgeScore(None, "Judge model not configured in Settings.")
+    """Score one answer with this judge, or with the one from Settings. Each criterion gets the material it needs, or is not asked."""
+    client, model, anthropic_client, missing = get_model_client(db, judge) if judge else get_judge_client(db)
+    if missing or not (client or anthropic_client) or not model:
+        return not_set_up(missing)
 
     criterion = metric_name.removeprefix("llm_")
     if criterion == "correctness" and not expected_text:
@@ -248,29 +206,64 @@ def evaluate_with_llm(
     return ask_judge(client, anthropic_client, model, prompt)
 
 
-def has_key(db: Session, model_name: str) -> bool:
-    """Whether a cloud model can be asked: its provider has a key in Settings."""
-    provider, _ = _provider_for_model(model_name)
-    return provider != "ollama" and bool(_decrypted_settings(db).get(f"{provider}_api_key", "").strip())
+def _quick(client: Any) -> Any:
+    if not hasattr(client, "with_options"):
+        return client
+    quick = client.with_options(timeout=60, max_retries=0)  # so one test is one request
+    for ours in ("company", "extra_body"):  # a copy does not take them along
+        if hasattr(client, ours):
+            setattr(quick, ours, getattr(client, ours))
+    return quick
 
 
-async def async_generate_model_output(db: Session, model_name: str, prompt: str) -> dict:
-    """Generate text output for either a local Ollama model or a configured cloud provider model."""
-    provider, invocation_model = _provider_for_model(model_name)
-    if provider == "ollama":
+TEST_SENTENCE = "The cat sat quietly on the warm windowsill."
+
+
+def try_judge(db: Session, ref: str) -> JudgeScore:
+    """One tiny judgement, to see whether this judge works. A cloud judge is paid for it. What it shows is remembered."""
+    client, model, anthropic_client, missing = get_model_client(db, ref)
+    if missing or not (client or anthropic_client):
+        return not_set_up(missing)
+    # Someone is waiting, so it does not get the ten minutes that a long answer may take.
+    client, anthropic_client = _quick(client), _quick(anthropic_client)
+    provider, name = providers.split(ref)
+    key = providers.key_of(db, provider)
+    judged = ask_judge(client, anthropic_client, model or name, PROMPTS["fluency"].format(output=TEST_SENTENCE))
+    if judged.problem or judged.score is not None:
+        providers.remember(db, provider, judged.problem, key)
+    return judged
+
+
+_REASON = re.compile(r"\A\W*(?:justification|rationale)\W*", re.I)
+
+
+def reason_of(reply: str) -> str:
+    """What a judge wrote, without its score and the word before it."""
+    lines = [line for line in reply.strip().splitlines() if line.strip()]
+    kept = [line for line in lines if not re.match(r"\W*score\b", line, re.I) and not re.fullmatch(r"\W*[1-5](?:\s*/\s*5)?\W*", line)]
+    return _REASON.sub("", "\n".join(kept)).strip()
+
+
+def has_key(db: Session, ref: str) -> bool:
+    """Whether a cloud model can be asked: its company has a key in Settings."""
+    provider, _ = providers.split(ref)
+    return provider in providers.PROVIDERS and bool(providers.key_of(db, provider))
+
+
+async def async_generate_model_output(db: Session, ref: str, prompt: str) -> dict:
+    """One answer from a model on this computer or in the cloud."""
+    if providers.split(ref)[0] == "ollama":
         from backend.services.ollama import generate as ollama_generate
-        return await ollama_generate(model_name, prompt)
+        return await ollama_generate(ref, prompt)
 
-    client, model, anthropic_client, setup_error = get_model_client(db, model_name)
-    if setup_error:
-        return {"ok": False, "error": setup_error}
-
-    if not client and not anthropic_client:
-        return {"ok": False, "error": "No model client available."}
+    client, model, anthropic_client, missing = get_model_client(db, ref)
+    if missing or not (client or anthropic_client):
+        return {"ok": False, "error": missing or "No model client available."}
     try:
         reply = await asyncio.to_thread(
             send_chat, client, anthropic_client, model=model, prompt=prompt, max_tokens=1024,
             temperature=None if anthropic_client else 0.7)
         return {"ok": True, "response": reply.text}
     except Exception as exc:
-        return {"ok": False, "error": str(exc)}
+        problem = providers.explain_error(providers.split(ref)[0], exc)
+        return {"ok": False, "error": " ".join(filter(None, (problem.message, problem.said)))}

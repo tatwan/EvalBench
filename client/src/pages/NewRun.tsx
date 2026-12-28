@@ -1,17 +1,18 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import { Alert } from "@/components/pick/Alert";
 import { NoModels, OllamaOff } from "@/components/pick/Ollama";
 import { SayTask } from "@/components/pick/SayTask";
-import { DATASETS, MODELS, OFFERS, SETTINGS, SUMMARIES, useAllDatasets, useAllModels, useFacts, useOllamaOff, useSummaries } from "@/hooks/use-library";
-import { ApiError, getOffers, getSettings, lookAgain, startRun, type Dataset, type Model, type NewRunFacts, type RunSummary, type Task } from "@/lib/api";
+import { COMPANIES, DATASETS, FACTS, JUDGE_CHECK, MODELS, SETTINGS, SUMMARIES, useAllDatasets, useAllModels, useCompanies, useFacts, useOllamaOff, useSummaries } from "@/hooks/use-library";
+import { ApiError, checkCompany, getSettings, lookAgain, startRun, type CloudModel, type Company, type Dataset, type Model, type NewRunFacts, type RunSummary, type Task } from "@/lib/api";
 import { speedOf, timeWords } from "@/lib/past-runs";
-import { PROVIDERS, jsonIn, providerName } from "@/lib/providers";
+import { PROVIDERS, jsonIn, matching, needsYou, priceWords, providerName, withoutCompany } from "@/lib/providers";
 import { ENOUGH, TASKS, givesPick } from "@/lib/tasks";
 import { shortName, shortSpeed, sizeWords } from "@/lib/verdict-words";
 
 const USUAL_BAR = 0.7;
+const JUDGE_FAILED = "The judge cannot score now."; // how the server begins, before it says why
 
 /** What the address asks for: /new?dataset=4&models=1,2&cloud=name&task=reasoning */
 type Wish = { dataset: number | null; models: number[]; cloud: string[]; task: Task | null };
@@ -85,12 +86,28 @@ function Form({ wish, models, datasets, facts, runs }: FormProps) {
   const wanted = chosen[kind] ?? (asked.length ? asked : local.map((m) => m.id));
   const competing = local.filter((m) => wanted.includes(m.id));
 
-  const clouds = useCloudModels(task === "embedding", facts.judge?.model);
-  const yardsticks = cloud.filter((id) => clouds.models.some((m) => m.id === id));
-  const leftOut = clouds.isRead ? cloud.filter((id) => !yardsticks.includes(id)) : [];
+  const clouds = useCloudModels(task === "embedding", facts.judge?.ref);
+  // An address from an earlier version names a model without its company.
+  const usableIds = cloud.map((id) => clouds.models.find((m) => m.id === id || withoutCompany(m.id) === id)?.id);
+  const yardsticks = usableIds.filter((id) => !!id) as string[];
+  const leftOut = clouds.isRead ? cloud.filter((_, i) => !usableIds[i]) : [];
   const answers = (competing.length + yardsticks.length) * total;
   const time = task === "own" ? null : timeWords(runs, task, answers);
   const judged = !!facts.judge && task !== "own" && facts.judgedTasks.includes(task);
+  const check = useJudgeCheck(facts.judge, judged), [refused, setRefused] = useState(""); // what the judge said when the run was to start
+  const judgeProblem = !judged ? "" : refused || (check.data ? check.data.problem : facts.judge!.problem) || "";
+  const isJudged = judged && judge && !judgeProblem, requests = task === "own" ? 0 : answers * (facts.judgeRequests[task] ?? 0);
+  const judgeTitle = useRef<HTMLHeadingElement>(null);
+  async function checkJudge() {
+    if (facts.judge!.provider) {
+      const company = await checkCompany(facts.judge!.provider, true).catch(() => null);
+      if (company) client.setQueryData(COMPANIES, (was: Company[] | undefined) => was?.map((c) => (c.id === company.id ? company : c)));
+      client.setQueryData([...JUDGE_CHECK, facts.judge!.ref], company ? said(company) : { problem: "EvalBench could not check it. Is it still running?", isSure: false });
+    }
+    await client.invalidateQueries({ queryKey: FACTS });
+    setRefused("");
+    judgeTitle.current?.focus({ preventScroll: true }); // the button may be gone
+  }
 
   function toggle(id: number) {
     clear();
@@ -111,16 +128,23 @@ function Form({ wish, models, datasets, facts, runs }: FormProps) {
     if (!set) return stop("There are no questions for this task yet.");
     if (isOff) return stop("Start Ollama first.");
     if (!competing.length) return stop("Choose at least one local model.", "[name=model]");
+    if (cloud.length && !clouds.isRead && !clouds.isError) return stop("EvalBench is still reading which cloud models you can use. Try again in a moment.");
     setState({ busy: true, problem: "" });
     try {
       const { id } = await startRun({
         modelIds: competing.map((m) => m.id), cloudModels: yardsticks, taskType: task, datasetId: set.id,
-        bar: picks ? barCount / total : USUAL_BAR, useJudge: judge,
+        bar: picks ? barCount / total : USUAL_BAR, useJudge: isJudged,
       });
       client.invalidateQueries({ queryKey: SUMMARIES });
       client.invalidateQueries({ queryKey: DATASETS });
       navigate(`/runs/${id}`);
     } catch (error) {
+      const why = (error instanceof ApiError && error.status === 409 && error.detail) || "";
+      if (isJudged && why.startsWith(JUDGE_FAILED)) {
+        client.invalidateQueries({ queryKey: COMPANIES });
+        setRefused(why.slice(JUDGE_FAILED.length).trim());
+        return stop("The run did not start, because the judge cannot score now. You can start without it.");
+      }
       stop((error instanceof ApiError && error.detail) || "The run did not start. Your choices are still here; try again.");
     }
   }
@@ -194,10 +218,18 @@ function Form({ wish, models, datasets, facts, runs }: FormProps) {
           </fieldset>
         )}
 
+        {judged && <JudgeChoice judge={facts.judge!} on={judge} problem={judgeProblem} heading={judgeTitle} key={facts.judge!.ref} words={!facts.judge!.provider ? "" : check.isFetching ? " Checking its key." : check.data?.isSure ? " Its key works." : " Its key could not be checked now."} onChange={(on) => { clear(); setJudge(on); }} onAgain={checkJudge} />}
+
         <details className="card" open={wish.cloud.length > 0 || undefined}>
           <summary>More options</summary>
-          <CloudChoice clouds={clouds} chosen={yardsticks} leftOut={leftOut} onToggle={(id) => setCloud(cloud.includes(id) ? cloud.filter((x) => x !== id) : [...cloud, id])} />
-          <JudgeChoice facts={facts} task={task} on={judge} onChange={setJudge} />
+          <CloudChoice clouds={clouds} chosen={yardsticks} leftOut={leftOut} onToggle={(id) => setCloud(yardsticks.includes(id) ? yardsticks.filter((x) => x !== id) : [...yardsticks, id])} />
+          {!judged && (
+            <section className="more">
+              <h3>Judge</h3>
+              <p>A judge is a model that scores the answers and says why. {facts.judge || (task !== "own" && !facts.judgedTasks.includes(task)) ? "It has nothing to score in this task."
+                : <>No judge is on. You can choose one in <Link className="link" href="/settings/judge">Settings</Link>.</>}</p>
+            </section>
+          )}
         </details>
       </div>
 
@@ -222,11 +254,11 @@ function Form({ wish, models, datasets, facts, runs }: FormProps) {
           {time && <p className="fine" style={{ marginTop: 6 }}>{time}</p>}
         </div>
         {task === "summarization" && facts.summariesDownload && <p className="fine">The first run of summaries downloads a scoring model of more than 1 GB. It is needed once.</p>}
-        {judged && judge && facts.judge!.provider && !facts.judge!.problem && (
-          <p className="fine">The judge, <span className="mono">{facts.judge!.model}</span>, gets the questions and answers through {providerName(facts.judge!.provider)}. That may cost money.</p>
+        {isJudged && facts.judge!.provider && (
+          <p className="fine">The judge, <span className="mono">{facts.judge!.model}</span>, gets the questions and answers through {providerName(facts.judge!.provider)}: about {requests + 1} small requests, one of them now to see that it works. This costs money.</p>
         )}
         <p className="warn" role="alert">{state.problem}</p>
-        <button className="btn b-brand" aria-disabled={state.busy}>{state.busy ? "Starting" : "Start the run"}</button>
+        <button className="btn b-brand" aria-disabled={state.busy}>{state.busy ? (isJudged && facts.judge!.provider ? "Trying the judge" : "Starting") : judgeProblem ? "Start without the judge" : "Start the run"}</button>
       </aside>
     </form>
   );
@@ -234,36 +266,44 @@ function Form({ wish, models, datasets, facts, runs }: FormProps) {
 
 // ── More options ──────────────────────────────────────────
 
-type CloudModel = { id: string; label: string; provider: string };
-type Clouds = { models: CloudModel[]; isRead: boolean; isError: boolean };
+type CloudChoiceModel = CloudModel & { provider: string };
+type Clouds = { models: CloudChoiceModel[]; isRead: boolean; isError: boolean; hasKey: boolean };
 
-/** Cloud models with a key, from the providers that Settings allows. The judge does not compete. */
+/** Cloud models with a key, from the companies that Settings allows. The judge does not compete. */
 function useCloudModels(finding: boolean, judge: string | undefined): Clouds {
-  const settings = useQuery({ queryKey: SETTINGS, queryFn: getSettings, staleTime: 0 });
-  const groups = useQuery({ queryKey: OFFERS, queryFn: getOffers });
+  const settings = useQuery({ queryKey: SETTINGS, queryFn: getSettings, staleTime: 0 }), companies = useCompanies();
   const value = (key: string) => settings.data?.find((s) => s.key === key)?.value;
-  const providers = jsonIn<string[]>(value("allowed_eval_providers"), PROVIDERS.map((p) => p.id)), only = jsonIn<Record<string, string[]>>(value("allowed_eval_models"), {});
-  const models = Object.entries(groups.data ?? {}).flatMap(([provider, found]) => found.map((m) => ({ ...m, provider }))).filter((m) =>
-    providers.includes(m.provider) && (!only[m.provider]?.length || only[m.provider].includes(m.id))
-    && m.id !== judge && (m.capabilities ?? ["text"]).includes("embedding") === finding);
-  return { models, isRead: !!settings.data && !!groups.data, isError: settings.isError || groups.isError };
+  const allowed = jsonIn<string[]>(value("allowed_eval_providers"), PROVIDERS.map((p) => p.id)), only = jsonIn<Record<string, string[]>>(value("allowed_eval_models"), {});
+  const models = (companies.data ?? []).filter((c) => allowed.includes(c.id)).flatMap((c) => {
+    const chosen = c.models.filter((m) => only[c.id]?.includes(m.id)); // when none of them is left, all are offered
+    return (chosen.length ? chosen : c.models).map((m) => ({ ...m, provider: c.id }));
+  }).filter((m) => m.id !== judge && m.capabilities.includes("embedding") === finding);
+  return { models, isRead: !!settings.data && !!companies.data, isError: settings.isError || companies.isError, hasKey: !!companies.data?.some((c) => c.hasKey) };
 }
 
+const MANY = 12; // models; then there is a search
+
 function CloudChoice({ clouds, chosen, leftOut, onToggle }: { clouds: Clouds; chosen: string[]; leftOut: string[]; onToggle: (id: string) => void }) {
-  const providers = Array.from(new Set(clouds.models.map((m) => m.provider)));
+  const [typed, setTyped] = useState("");
+  const providers = Array.from(new Set(clouds.models.map((m) => m.provider))), found = matching(clouds.models, typed);
+  // What is ticked stays in view whatever is typed.
+  const shown = clouds.models.filter((m) => found.includes(m) || chosen.includes(m.id));
   return (
     <section className="more">
       <h3>Compare with a cloud model</h3>
       <p>A cloud model is a yardstick. It is never picked, because it does not run on your computer.</p>
-      {leftOut.length > 0 && <p>{leftOut.join(" and ")} {leftOut.length > 1 ? "are" : "is"} left out, because {leftOut.length > 1 ? "they" : "it"} cannot be used now.</p>}
+      {leftOut.length > 0 && <p>{leftOut.map(withoutCompany).join(" and ")} {leftOut.length > 1 ? "are" : "is"} left out, because {leftOut.length > 1 ? "they" : "it"} cannot be used now.</p>}
       {!clouds.isRead && <p>{clouds.isError ? "EvalBench could not read which cloud models you can use." : "Reading which cloud models you can use"}</p>}
-      {clouds.isRead && !providers.length && <p>To compare with a cloud model, add a key in <Link className="link" href="/settings">Settings</Link> and allow its provider there.</p>}
-      {providers.map((provider) => (
+      {clouds.isRead && !providers.length && clouds.hasKey && <p>None of your keys gives a model for this task that is offered here. See <Link className="link" href="/settings/keys">Settings</Link>.</p>}
+      {clouds.isRead && !providers.length && !clouds.hasKey && <p>To compare with a cloud model, add a key in <Link className="link" href="/settings/keys">Settings</Link>.</p>}
+      {clouds.models.length > MANY && <input className="field" type="search" style={{ marginTop: 12 }} aria-label="Search the cloud models" placeholder={`Search ${clouds.models.length} models`} value={typed} onChange={(e) => setTyped(e.target.value)} />}
+      {clouds.models.length > 0 && !shown.length && <p>No model has that in its name.</p>}
+      {providers.filter((provider) => shown.some((m) => m.provider === provider)).map((provider) => (
         <fieldset key={provider}>
           <legend>{providerName(provider)}</legend>
           <p>This sends your questions to {providerName(provider)} and may cost money.</p>
-          {clouds.models.filter((m) => m.provider === provider).map((m) => (
-            <label key={m.id} className="tick"><input type="checkbox" checked={chosen.includes(m.id)} onChange={() => onToggle(m.id)} />{m.label}</label>
+          {shown.filter((m) => m.provider === provider).map((m) => (
+            <label key={m.id} className="tick"><input type="checkbox" checked={chosen.includes(m.id)} onChange={() => onToggle(m.id)} /><span>{m.label}{m.price && <span className="mut"> {priceWords(m.price)}</span>}</span></label>
           ))}
         </fieldset>
       ))}
@@ -271,16 +311,51 @@ function CloudChoice({ clouds, chosen, leftOut, onToggle }: { clouds: Clouds; ch
   );
 }
 
-function JudgeChoice({ facts, task, on, onChange }: { facts: NewRunFacts; task: Task | "own"; on: boolean; onChange: (on: boolean) => void }) {
-  const { judge, judgedTasks } = facts;
+/** What a check of the key says about the judge. A company that is busy does not stop anyone. */
+const said = (c: Company) => ({ problem: needsYou(c.state) || c.state === "no_key" || c.state === "offline" ? c.message : "", isSure: c.state === "works" });
+
+/** Whether the judge's key still works. Free, and asked once when someone opens New run. */
+function useJudgeCheck(judge: NewRunFacts["judge"], wanted: boolean) {
+  const client = useQueryClient(), provider = judge?.provider;
+  return useQuery({
+    queryKey: [...JUDGE_CHECK, judge?.ref], enabled: wanted && !!provider, staleTime: 60_000,
+    queryFn: async () => {
+      const company = await checkCompany(provider!);
+      client.setQueryData<Company[]>(COMPANIES, (was) => was?.map((c) => (c.id === company.id ? company : c)));
+      return said(company);
+    },
+  });
+}
+
+type JudgeProps = { judge: NonNullable<NewRunFacts["judge"]>; on: boolean; problem: string; words: string; heading: RefObject<HTMLHeadingElement>; onChange: (on: boolean) => void; onAgain: () => Promise<void> };
+
+function JudgeChoice({ judge, on, problem, words, heading, onChange, onAgain }: JudgeProps) {
+  const [isBusy, setBusy] = useState(false);
+  async function again() {
+    if (isBusy) return;
+    setBusy(true);
+    await onAgain();
+    setBusy(false);
+  }
   return (
-    <section className="more">
-      <h3>Judge</h3>
-      <p>A judge is a model that scores the answers. Its scores are shown beside the result, and never decide it.</p>
-      {task !== "own" && !judgedTasks.includes(task) ? <p>It has nothing to score in this task.</p>
-        : !judge ? <p>No judge is on. You can choose one in <Link className="link" href="/settings">Settings</Link>.</p>
-        : judge.problem ? <p><span className="mono">{judge.model}</span> cannot score anything. {judge.problem} See <Link className="link" href="/settings">Settings</Link>.</p>
-        : <label className="tick"><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} /><span>Let <span className="mono">{judge.model}</span> score the answers too</span></label>}
+    <section className="card" aria-labelledby="judge">
+      <h2 id="judge" ref={heading} tabIndex={-1}>Judge</h2>
+      <p className="mut" style={{ marginTop: 6 }}>It scores the answers and says why. Its scores are shown beside the result, and never decide it.</p>
+      {problem ? (
+        <>
+          <p className="why" role="alert" style={{ marginTop: 14 }}><b><span className="mono">{judge.model}</span> is not ready.</b> {problem} You can run without it, and let a judge score the saved answers later.</p>
+          <div className="acts">
+            {judge.provider && <Link className="btn b-line" href="/settings/keys">Fix the key</Link>}
+            <Link className="btn b-line" href="/settings/judge">Choose another judge</Link>
+            <button type="button" className="btn b-line" aria-disabled={isBusy} onClick={again}>{isBusy ? "Checking" : "Check it again"}</button>
+          </div>
+        </>
+      ) : (
+        <label className="tick" style={{ marginTop: 8 }}>
+          <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
+          <span>Let <span className="mono">{judge.model}</span> score the answers too.{words && <span className="mut" role="status">{words}</span>}</span>
+        </label>
+      )}
     </section>
   );
 }

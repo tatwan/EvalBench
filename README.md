@@ -8,9 +8,9 @@
 [![Local-first Privacy](https://img.shields.io/badge/Local--first-privacy%20friendly-16a34a)](./README.md)
 [![LLM-as-Judge Optional](https://img.shields.io/badge/LLM--as--Judge-optional-0ea5e9)](./README.md)
 [![Custom Datasets](https://img.shields.io/badge/Datasets-custom%20builder-f59e0b)](./README.md)
-[![Arena ELO](https://img.shields.io/badge/Arena-ELO%20battles-ef4444)](./README.md)
+[![Blind vote](https://img.shields.io/badge/Blind%20vote-ELO%20ranking-ef4444)](./README.md)
 [![Export](https://img.shields.io/badge/Export-JSON%20%7C%20Markdown%20%7C%20CSV-8b5cf6)](./README.md)
-[![Frontier Compare](https://img.shields.io/badge/Compare-OpenAI%20%7C%20Gemini%20%7C%20Claude%20%7C%20Groq-2563eb)](./README.md)
+[![Frontier Compare](https://img.shields.io/badge/Compare-OpenAI%20%7C%20Gemini%20%7C%20Claude%20%7C%20Grok%20%7C%20OpenRouter-2563eb)](./README.md)
 [![License](https://img.shields.io/badge/License-MIT-black)](./README.md)
 
 **Status**: v2.0.0 - names a pick for each task, with every answer to back it up; checks answers by rule, never by a judge; works without the internet.
@@ -58,10 +58,10 @@ If you want "LM Studio for evaluation" with stronger rigor and dataset control, 
 ## Why It's Different
 
 - **Local-first by design**: EvalBench is intentionally single-user and local-first, with SQLite on-device and encrypted key storage.
-- **Cloud models are a yardstick**: add OpenAI, Gemini, Claude, Groq or Grok models to a run if you like. They are never the pick.
+- **Cloud models are a yardstick**: add OpenAI, Gemini, Claude, Grok or Groq models to a run if you like, or hundreds more with one OpenRouter key. The lists come from each company, newest first where it gives dates. They are never the pick.
 - **Objective + subjective scoring in one flow**: combine reference metrics with optional LLM-as-Judge scoring and rationale.
 - **Dataset creation is a core feature**: build, import, copy, and safely manage custom datasets from inside the product.
-- **Two modes of truth**: checked answers, and your own taste in blind Arena votes with an Elo ranking. They are never mixed.
+- **Two modes of truth**: checked answers, and your own taste in blind votes with an Elo ranking. They are never mixed.
 - **Made for learning too**: the guide says what each score means and when not to trust it.
 
 ## Quickstart (60 Seconds)
@@ -110,7 +110,7 @@ EvalBench uses a **local-first** architecture optimized for privacy and speed. I
 ┌─────────────────────────────────────────────────────────────┐
 │                    Frontend (React + Vite)                  │
 │  ┌──────────────┬──────────────┬──────────────┬──────────┐  │
-│  │  Home        │ New run      │  Verdict     │  Arena   │  │
+│  │  Home        │ New run      │  Verdict     │Blind vote│  │
 │  └──────────────┴──────────────┴──────────────┴──────────┘  │
 └─────────────────────────────────────────────────────────────┘
                              ↕ REST API + Server-Sent Events (SSE)
@@ -158,9 +158,9 @@ The two best local models are compared on the questions where they disagree, wit
 - **Try it again**: a stopped or failed run asks only what is missing.
 - **11 tasks**: math, knowledge, short facts, answers from documents, labels, code, truthfulness, finding text, summaries, translation and chat. The last three have no right or wrong, so they show scores and no pick.
 - **Your own questions**: write them, paste them, or import CSV or JSON. A bad row is named. Used sets cannot be deleted.
-- **Compare two models** from one run or two, if the questions and settings match.
-- **Arena**: blind votes between two models, with a ranking.
-- **Optional judge**: a cloud model can score how answers are written. It never decides right or wrong.
+- **Side by side**: two models from one run or two, if the questions and settings match.
+- **Blind vote**: choose the better of two answers before you see who wrote them, with a ranking.
+- **Optional judge**: a model can score how answers are written, from 1 to 5, and say why beside each answer. A cloud judge is tried before a run starts, and it can score saved answers later. It never decides right or wrong.
 - **Light and dark**, by keyboard, with reduced motion, and on a phone.
 - **Works without the internet**. A few extra scores use small language models that are downloaded once, the first time they are needed. The one for summaries is more than 1 GB, and New run says so.
 
@@ -172,7 +172,7 @@ The two best local models are compared on the questions where they disagree, wit
 2. Open **New run**, choose Math and start.
 3. Open a wrong answer from the grid and read what the model said.
 4. Open **Datasets**, choose Add your own, write six questions from your own work, and run them.
-5. Open **Runs**, then **Blind vote in the Arena**, and vote on two answers.
+5. Open **Blind vote** and vote on two answers.
 
 ---
 
@@ -304,6 +304,10 @@ npm run dev:backend
 If combined startup works in your environment, you can keep using `npm run dev`.
 
 ### Security Note — Encryption Key Backup
+
+**Save and check** in **Settings** asks the company whether a key works, and which models it can use. That is free. It cannot see whether the account has credit; **Test the judge** can, with one tiny real request that is paid for. Lists of models are read again by themselves after 12 hours, and the last one stays for when you are offline.
+
+A cloud model is always kept with its company. A model without one is asked through Ollama only, whatever its name. With OpenRouter, only companies that do not keep your questions are used, unless you change that.
 
 On first run, EvalBench auto-generates an encryption key at `~/.evalbench_key` (chmod 600). All API keys entered in Settings are encrypted with this key before being stored in `evalbench.db`.
 

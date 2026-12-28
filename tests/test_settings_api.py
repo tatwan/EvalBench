@@ -1,4 +1,6 @@
 """Settings, the Arena and the guide, as their pages use them."""
+import json
+
 import pytest
 
 from backend import models as m
@@ -37,14 +39,10 @@ def test_a_key_can_be_removed(client, db):
 
 def test_other_settings_are_sent(client, db):
     save(client, "judge_model", "gpt-5.4-nano")
-    assert client.get("/api/settings").json() == [{"key": "judge_model", "value": "gpt-5.4-nano", "isSet": True}]
-
-
-def test_a_saved_key_is_tested_without_sending_it_again(client, db):
-    ask = lambda: client.post("/api/settings/test-connection", json={"target": "openai"}).json()  # noqa: E731
-    assert ask()["ok"] is False
-    save(client, "openai_api_key", INVENTED)
-    assert ask()["ok"] is True
+    assert client.get("/api/settings").json() == [{"key": "judge_model", "value": "openai::gpt-5.4-nano", "isSet": True}]
+    save(client, "allowed_eval_models", '{"openai": ["gpt-5.4"], "groq": ["groq-llama", "groq::new"]}')
+    kept = {s["key"]: s["value"] for s in client.get("/api/settings").json()}
+    assert json.loads(kept["allowed_eval_models"]) == {"openai": ["openai::gpt-5.4"], "groq": ["groq::llama", "groq::new"]}
 
 
 # ── The judge, in plain words ─────────────────────────────
@@ -53,7 +51,7 @@ def test_why_there_is_no_judge_reads_plainly(client, db):
     from backend.services import eval_runner, run_sheet
     save(client, "judge_model", "gpt-5.4")
     ready, why = eval_runner._judge_ready(db, "summarization")
-    assert (ready, why) == (False, "The judge, gpt-5.4, has no key yet. You can add one in Settings.")
+    assert (ready, why) == (False, "The judge, gpt-5.4, could not be asked. There is no OpenAI key yet. You can add one in Settings.")
     # What earlier versions kept with a run reads the same way.
     old = "Judge model 'gpt-5.4' is not ready, so judge metrics will be skipped for this run."
     run = m.EvalRun(status="completed", config_json={"judgeSkipped": True, "judgeSkipReason": old})
@@ -135,11 +133,31 @@ def test_the_guide_has_every_score_under_its_name(client, db):
 # ── What stays on this computer ───────────────────────────
 
 @pytest.mark.parametrize("name,provider", [
-    ("gpt-oss:20b", "ollama"), ("claude-like:7b", "ollama"), ("grok-1:latest", "ollama"), ("gpt-5.4-nano", "openai"), ("groq-llama-3.1-8b", "groq")])
-def test_a_local_model_never_goes_to_a_company_with_a_similar_name(name, provider):
-    from backend.routers import eval_runs, settings
-    assert llm_judge._provider_for_model(name)[0] == provider
-    assert (settings._provider_for_judge_model(name), eval_runs._provider_for_judge_model(name)) == (provider, provider)
+    ("gpt-oss:20b", None), ("claude-like:7b", None), ("grok-1:latest", None), ("gpt-5.4-nano", "openai"), ("groq-llama-3.1-8b", "groq")])
+def test_a_judge_saved_by_an_earlier_version_keeps_its_company(client, name, provider):
+    save(client, "judge_model", name)
+    assert client.get("/api/eval-runs/facts").json()["judge"]["provider"] == provider
+
+
+@pytest.mark.parametrize("name", ["gpt-oss:20b", "gpt-oss", "claude-like", "openrouter/birch:free"])
+def test_a_local_model_never_goes_to_a_company_with_a_similar_name(client, db, monkeypatch, name):
+    """Every way to ask a model: in a run, in the Arena, and as a judge."""
+    import asyncio
+    from backend.services import generate, ollama, providers
+    save(client, "openai_api_key", INVENTED)
+    save(client, "openrouter_api_key", INVENTED)
+    asked = []
+    async def here(model, *_, **__):
+        asked.append(model)
+        return generate.Reply("answered", text="yes") if len(asked) == 1 else {"ok": True, "response": "yes"}
+    monkeypatch.setattr(generate, "_ask_local", here)
+    monkeypatch.setattr(ollama, "generate", here)
+    monkeypatch.setattr(generate, "_ask_cloud", lambda *_: pytest.fail("it left this computer"))
+    ref = providers.ref_of(name, "llama")
+    assert asyncio.run(generate.ask(db, ref, "Q")).text == "yes"
+    assert asyncio.run(llm_judge.async_generate_model_output(db, ref, "Q"))["response"] == "yes"
+    assert asked == [name, name]
+    assert "localhost" in str(llm_judge.get_model_client(db, ref)[0].base_url)
 
 
 def test_a_local_judge_never_gets_the_key_of_a_company(client, db):

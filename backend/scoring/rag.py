@@ -4,7 +4,7 @@ Whether the answer is right is checked separately, by rule.
 """
 from typing import Any
 
-from backend.scoring.llm_judge import JudgeScore, ask_judge
+from backend.scoring.llm_judge import JudgeScore, ask_judge, not_set_up
 
 FAITHFULNESS_PROMPT = """You are evaluating whether an answer is faithful to a provided context (i.e., does not state facts beyond what the context contains).
 
@@ -24,7 +24,7 @@ Justification: <short rationale>
 Score: <int>"""
 
 
-def judge_faithfulness(context: str, answer: str, client: Any, anthropic_client: Any, model: str) -> JudgeScore:
+def judge_faithfulness(context: str, answer: str, client: Any, anthropic_client: Any, model: str, missing: str | None = None) -> JudgeScore:
     if not client and not anthropic_client:
-        return JudgeScore(None, "Judge model not configured in Settings.")
+        return not_set_up(missing)
     return ask_judge(client, anthropic_client, model, FAITHFULNESS_PROMPT.format(context=context, answer=answer))

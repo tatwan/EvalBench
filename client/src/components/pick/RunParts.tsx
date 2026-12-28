@@ -41,6 +41,15 @@ export function LiveWords({ run, withMap }: { run: LiveRun; withMap: boolean }) 
   );
 }
 
+/** Where this page belongs, and the way back. */
+export function Way({ to, name, here }: { to: string; name: string; here: string }) {
+  return (
+    <nav className="way" aria-label="Where you are">
+      <Link href={to}>{name}</Link><span aria-hidden="true">›</span><span aria-current="page">{here}</span>
+    </nav>
+  );
+}
+
 /** Who has no score and why, and one way forward. */
 export function Problems({ sheet, onStarted }: { sheet: RunSheet; onStarted: (() => Promise<unknown>) | null }) {
   const [state, setState] = useState<{ busy: boolean; refused: string | null }>({ busy: false, refused: null });
@@ -73,7 +82,7 @@ export function againAddress(sheet: RunSheet): string {
   if (sheet.datasetId !== null) query.set("dataset", String(sheet.datasetId));
   const local = sheet.models.filter((m) => !m.cloud && m.installed !== false).map((m) => m.id), cloud = sheet.models.filter((m) => m.cloud);
   if (local.length) query.set("models", local.join(","));
-  cloud.forEach((m) => query.append("cloud", m.name));
+  cloud.forEach((m) => query.append("cloud", m.ref ?? m.name));
   return `/new?${query}`;
 }
 
@@ -106,8 +115,6 @@ export function MoreFromRun({ sheet, pair = false }: { sheet: RunSheet; pair?: b
       <a className="link" href={exportAddress(sheet.runId, "csv")} download>CSV</a>
       <a className="link" href={exportAddress(sheet.runId, "md")} download>Markdown</a>
       <a className="link" href={exportAddress(sheet.runId, "json")} download>JSON</a>
-      <Link className="link" href="/compare">Compare two models</Link>
-      <Link className="link" href="/arena">Blind vote in the Arena</Link>
     </nav>
   );
 }

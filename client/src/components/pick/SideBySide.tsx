@@ -5,6 +5,7 @@ import { isIn, type Asked } from "@/lib/live-run";
 import { shortName, shortSpeed, sizeWords } from "@/lib/verdict-words";
 import { Alert } from "./Alert";
 import { Icon } from "./Icon";
+import { JudgeSaid } from "./JudgeCard";
 
 const ACROSS = 3;       // models that fit next to each other
 const LONG = 260;       // characters; a longer question scrolls in its own box
@@ -118,6 +119,7 @@ function Said({ model, answer, waits }: { model: SheetModel; answer: ItemAnswer 
       ) : (
         <p className="mut">{waits === "now" ? "It is answering now." : waits ? "Not asked yet." : answer?.status === "failed" ? "The model could not answer this." : "The run ended before the model reached this."}</p>
       )}
+      <JudgeSaid judged={answer?.judged} />
       {answer?.cutShort && <p className="fine" style={{ marginTop: 8 }}>Old runs kept only the start of long answers.</p>}
       {answer?.status === "cut_off" && <p className="fine" style={{ marginTop: 8 }}>It ran out of room, so its answer stops early.</p>}
     </div>

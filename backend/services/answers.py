@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from backend.models import Answer, CheckRow, EvalResult, EvalRun, GoldenItem, Model
 from backend.scoring.answer_check import RULE_VERSION, Result
+from backend.services import providers
 from backend.scoring.verdict import DEFAULT_BAR, Contender, Verdict, decide, scores_only
 
 CORRECT = "correct"  # the check that says whether an answer is right
@@ -143,14 +144,22 @@ def results_for_runs(db: Session, runs: list[EvalRun]) -> dict[int, RunResults]:
         config, found = run.config_json or {}, results.get(run.id, {})
         items = sorted(datasets.get(config.get("datasetId"), set()) | {item_id for _, item_id in found})
         ids = {*config.get("modelIds", []), *(model_id for model_id, _ in found)}
-        cloud = set(config.get("cloudModels", []))
+        cloud = {providers.from_before(name) for name in config.get("cloudModels", [])}
         out[run.id] = RunResults(
             contenders=[Contender(
-                model_id=m.id, name=m.name, size_gb=m.size_gb or None, tps=_mean(speeds.get((run.id, m.id))),
+                model_id=m.id, name=providers.shown(m.name) if m.family == "cloud" else m.name, size_gb=m.size_gb or None, tps=_mean(speeds.get((run.id, m.id))),
                 cloud=m.family == "cloud", results={i: found.get((m.id, i)) for i in items},
-            ) for m in models if m.id in ids or m.name in cloud],
+            ) for m in models if m.id in ids or (m.family == "cloud" and providers.ref_of(m.name, m.family) in cloud)],
             pairs=len(found), has_answers=run.id in with_answers)
+        _tell_apart(out[run.id].contenders, {m.id: m.name for m in models})
     return out
+
+
+def _tell_apart(contenders: list[Contender], names: dict[int, str]) -> None:
+    """Two companies can offer the same model."""
+    for i, c in enumerate(contenders):
+        if c.cloud and any(o.model_id != c.model_id and providers.shown(names[o.model_id]) == providers.shown(names[c.model_id]) for o in contenders):
+            contenders[i] = dataclasses.replace(c, name=providers.with_company(names[c.model_id]))
 
 
 def _mean(values: list[float] | None) -> float | None:

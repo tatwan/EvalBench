@@ -13,7 +13,8 @@ const verdictKey = (id: number, maxGb: number | null, round: number) => ["run", 
 const askVerdict = async (id: number, maxGb: number | null) => ({ maxGb, verdict: await getVerdict(id, maxGb) });
 
 export function useSheet(id: number) {
-  return useQuery({ queryKey: sheetKey(id), queryFn: () => getSheet(id), staleTime: 0 });
+  return useQuery({ queryKey: sheetKey(id), queryFn: () => getSheet(id), staleTime: 0,
+    refetchInterval: (query) => (query.state.data?.judge?.state === "going" ? 1500 : false) });
 }
 
 export function useVerdict(id: number, maxGb: number | null, round: number, enabled: boolean) {

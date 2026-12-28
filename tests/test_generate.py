@@ -276,7 +276,7 @@ async def test_same_settings_for_local_and_cloud(db, ollama, monkeypatch):
     local = ollama()
     await ask(db, "local:1b", "2+2?")
     cloud = FakeOpenAI(monkeypatch)
-    r = await ask(db, "gpt-test", "2+2?")
+    r = await ask(db, "openai::gpt-test", "2+2?")
     sent, options = cloud.sent[0], local.asked[0]["options"]
     assert (sent["temperature"], sent["seed"], sent["max_tokens"]) == (
         options["temperature"], options["seed"], options["num_predict"])
@@ -287,7 +287,7 @@ async def test_same_settings_for_local_and_cloud(db, ollama, monkeypatch):
 
 async def test_refused_temperature_is_recorded(db, monkeypatch):
     cloud = FakeOpenAI(monkeypatch, refuses=("temperature",))
-    r = await ask(db, "gpt-test-refuses", "2+2?")
+    r = await ask(db, "openai::gpt-test-refuses", "2+2?")
     assert r.status == "answered" and r.refused == ["temperature"]
     assert "temperature" not in cloud.sent[1] and cloud.sent[1]["seed"] == 1
     assert r.settings_used["temperature"] is None and r.settings_used["seed"] == 1
@@ -295,9 +295,9 @@ async def test_refused_temperature_is_recorded(db, monkeypatch):
 
 async def test_a_refusal_is_remembered(db, monkeypatch):
     cloud = FakeOpenAI(monkeypatch, refuses=("max_tokens", "temperature", "seed", "reasoning_effort"))
-    await ask(db, "gpt-test-strict", "2+2?")
+    await ask(db, "openai::gpt-test-strict", "2+2?")
     asked = len(cloud.sent)
-    r = await ask(db, "gpt-test-strict", "3+3?")
+    r = await ask(db, "openai::gpt-test-strict", "3+3?")
     assert len(cloud.sent) == asked + 1
     assert cloud.sent[-1]["max_completion_tokens"] == 2048
     # It never thought, so its refusal to "not think" is no news.
@@ -306,27 +306,27 @@ async def test_a_refusal_is_remembered(db, monkeypatch):
 
 async def test_cloud_cut_off_and_thinking(db, monkeypatch):
     cloud = FakeOpenAI(monkeypatch, body={"finish": "length", "text": "", "reasoning": 2048})
-    r = await ask(db, "gpt-test-thinks", "2+2?")
+    r = await ask(db, "openai::gpt-test-thinks", "2+2?")
     assert r.status == "cut_off" and r.settings_used["always_thinks"] is True
     assert [s["max_tokens"] for s in cloud.sent] == [2048, 8192]
 
 
 async def test_cloud_answers_are_not_reused(db, monkeypatch):
     cloud = FakeOpenAI(monkeypatch)
-    await ask(db, "gpt-test-fresh", "2+2?")
-    assert not (await ask(db, "gpt-test-fresh", "2+2?")).from_cache
+    await ask(db, "openai::gpt-test-fresh", "2+2?")
+    assert not (await ask(db, "openai::gpt-test-fresh", "2+2?")).from_cache
     assert len(cloud.sent) == 2
 
 
 async def test_a_rejected_key_is_not_retried(db, monkeypatch):
     cloud = FakeOpenAI(monkeypatch, status=401)
-    r = await ask(db, "gpt-test-key", "2+2?")
+    r = await ask(db, "openai::gpt-test-key", "2+2?")
     assert r.status == "failed" and len(cloud.sent) == 1 and generate.is_permanent_error(r.error)
 
 
 async def test_no_client_is_a_failure_with_a_reason(db, monkeypatch):
     monkeypatch.setattr(generate, "get_model_client", lambda db, name: (None, name, None, "SDK missing"))
-    r = await ask(db, "claude-test", "2+2?")
+    r = await ask(db, "anthropic::claude-test", "2+2?")
     assert (r.status, r.error) == ("failed", "SDK missing")
 
 
@@ -348,7 +348,7 @@ async def test_anthropic_refusals_and_thinking(db, monkeypatch):
 
     client = Anthropic(api_key="test", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(handler)))
     monkeypatch.setattr(generate, "get_model_client", lambda db, name: (None, name, client, None))
-    r = await ask(db, "claude-test-new", "2+2?")
+    r = await ask(db, "anthropic::claude-test-new", "2+2?")
     assert (r.status, r.text, r.prompt_tokens, r.output_tokens) == ("answered", "It is 4", 7, 9)
     assert sorted(r.refused) == ["seed", "temperature", "thinking off"]
     assert r.settings_used["always_thinks"] is True

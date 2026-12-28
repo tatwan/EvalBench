@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import type { RunSheet, Verdict } from "@/lib/api";
 import type { LiveRun } from "@/lib/live-run";
 import { verdictWords } from "@/lib/verdict-words";
+import { JudgeCard } from "./JudgeCard";
 import { LiveWords, MoreFromRun, Problems, againAddress, dayOf, goneWords, isPair } from "./RunParts";
 import { ScoreStrip } from "./ScoreStrip";
 import { ScoreTable } from "./ScoreTable";
@@ -45,6 +46,7 @@ export function ScoresOnly({ run, live, land, sheet, verdict, heading, onStarted
           : <VerdictWords words={verdictWords(verdict, sheet, null)} models={sheet.models} heading={heading} actions={actions} note={invalid ? goneWords(sheet) : null} />}
       </Slab>
       {!live && <Problems sheet={sheet} onStarted={onStarted} />}
+      {!live && <JudgeCard sheet={sheet} />}
       {itemId !== undefined && (
         <SideBySide sheet={sheet} noun={noun} itemId={itemId} onChoose={setItemId} heading={reader} live={live} current={run.current} />
       )}

@@ -7,7 +7,8 @@ import { AnswerPanel } from "@/components/pick/AnswerPanel";
 import { Dialog } from "@/components/pick/Dialog";
 import { Names } from "@/components/pick/Names";
 import { PickMap } from "@/components/pick/PickMap";
-import { LiveWords, MoreFromRun, Problems, againAddress, dayOf, goneWords, isPair } from "@/components/pick/RunParts";
+import { JudgeCard } from "@/components/pick/JudgeCard";
+import { LiveWords, MoreFromRun, Problems, Way, againAddress, dayOf, goneWords, isPair } from "@/components/pick/RunParts";
 import { ScoresOnly } from "@/components/pick/ScoresOnly";
 import { SettleCard, queueOf } from "@/components/pick/SettleCard";
 import { SizeChoice } from "@/components/pick/SizeChoice";
@@ -116,6 +117,7 @@ function OneRun({ id }: { id: number }) {
   const parts = { run, live, land: (live ? 0 : round) + settled, sheet, verdict: shown, heading };
   return (
     <div className="page">
+      <Way to="/runs" name="Runs" here={[sheet.datasetTitle, dayOf(sheet)].filter(Boolean).join(", ")} />
       {scoresOnly ? <ScoresOnly {...parts} onStarted={() => run.refetch()} /> : (
         <Checked {...parts} shownFor={verdict.data?.maxGb ?? null} maxGb={maxGb} onLimit={setMaxGb} readAgain={readAgain}
           onStarted={() => run.refetch()} onLanded={() => setSettled((n) => n + 1)} say={setSaid} />
@@ -251,6 +253,7 @@ export function Checked({ run, live, land, sheet, verdict, heading, shownFor, ma
         </div>
         <aside ref={panel} className="card" aria-label="One answer"><AnswerPanel sheet={sheet} open={open} live={live} onDecide={change} /></aside>
       </div>
+      {!live && <JudgeCard sheet={sheet} />}
       <About sheet={sheet} verdict={verdict} live={live} pair={pair} />
       {!live && <MoreFromRun sheet={sheet} pair={pair} />}
       {dialog === "use" && <UseModel sheet={sheet} modelId={verdict.pick!} onClose={() => setDialog(null)} />}

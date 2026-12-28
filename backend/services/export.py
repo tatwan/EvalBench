@@ -137,26 +137,39 @@ def _headline(sheet: RunSheet, v: Verdict) -> tuple[str, str]:
     return f"Pick {pick}. Nothing else came close", f"It got {got(v.pick)}. Next, {other}."
 
 
+def _about_the_judge(sheet: RunSheet) -> list[str]:
+    judge = sheet.judge
+    if not judge:
+        return []
+    if judge.problem and not judge.measures:
+        return [f"There are no judge scores. {judge.problem}"]
+    if not judge.measures:
+        return ["The judge was off, so there are no judge scores."]
+    some = f" It scored {judge.scored} of {judge.total} answers." if judge.scored < judge.total else ""
+    return [f"The scores marked “Judge” are by {judge.model}.{some}"]
+
+
 def to_markdown(db: Session, run: EvalRun) -> str:
     sheet, v = _look(db, run)
+    measures = [*sheet.measures, *(sheet.judge.measures if sheet.judge else [])]
     title, why = _headline(sheet, v)
     lines = [f"# {_plain(title)}", "", _plain(why), ""]
     when = f" {run.timestamp:%d %B %Y}." if run.timestamp else ""
     count = len(sheet.items)
     lines += [f"{_plain(sheet.dataset_title)}, {count} question{'' if count == 1 else 's'}. Run {run.id}.{when}", ""]
-    lines += [f"- {_plain(text)}" for text in (*sheet.problems, *sheet.notes)]
-    if sheet.problems or sheet.notes:
+    lines += [f"- {_plain(text)}" for text in (*sheet.problems, *sheet.notes, *_about_the_judge(sheet))]
+    if lines[-1] != "":
         lines.append("")
 
     # A column of right answers only where answers were marked.
     marked = sheet.task not in _TASKS and sheet.evidence != "invalid"
     lines += _table(
-        ["Model", *(["Right"] if marked else []), "Size", "Speed", *(_plain(f"{m.label} ({m.key})") for m in sheet.measures)],
+        ["Model", *(["Right"] if marked else []), "Size", "Speed", *(_plain(f"{m.label} ({m.key})") for m in measures)],
         [[_plain(m.name), *([f"{v.scores[m.id]} of {v.total}" if v.scores.get(m.id) is not None else "no score"] if marked else []),
           "cloud" if m.cloud else f"{m.size_gb:.1f} GB" if m.size_gb else "-",
           f"{m.tps:.0f} {m.speed_unit} a second" if m.tps else "-",
-          *("-" if x.values.get(m.id) is None else str(round(x.values[m.id] * 100)) for x in sheet.measures)] for m in sheet.models])
-    if sheet.measures:
+          *("-" if x.values.get(m.id) is None else str(round(x.values[m.id] * 100)) for x in measures)] for m in sheet.models])
+    if measures:
         lines += ["", "Scores are averages, from 0 to 100. They decide nothing."]
     if marked:
         words = {"none": "no answer", "unchecked": "not checked"}

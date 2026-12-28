@@ -78,7 +78,7 @@ def test_sheet_has_a_cell_for_every_pair(client, db, make_run, ollama_has):
     assert (body["runId"], body["status"], body["task"], body["datasetId"]) == (run.id, "completed", "reasoning", items[0].dataset_id)
     assert body["items"][0] == {"id": items[0].id, "question": "Question 0", "expected": "1"}
     assert body["models"][0] == {"id": a.id, "runId": run.id, "name": a.name, "sizeGb": 1.0, "tps": 40.0, "speedUnit": "tokens", "cloud": False,
-                                 "installed": True, "thinksFirst": False}
+                                 "installed": True, "thinksFirst": False, "ref": None}
     assert body["models"][1]["installed"] is False and body["sizeLimits"] == [1]
     found = cells(body)
     assert [found[k]["result"] for k in [(a.id, items[0].id), (a.id, items[1].id), (b.id, items[0].id), (b.id, items[1].id)]] == [
@@ -183,8 +183,10 @@ def test_judge_scores_are_shown_and_a_failed_one_is_said(client, db, make_run):
     score(db, run, a, items[0], llm_correctness=0.75)
     score(db, run, a, items[1], llm_correctness=None)
     body = sheet(client, run)
-    assert body["measures"][0]["key"] == "llm_correctness" and body["measures"][0]["values"][str(a.id)] == 0.75
-    assert "The judge could not score 1 answer, so it is left out." in body["notes"]
+    judge = body["judge"]
+    assert judge["measures"][0]["key"] == "llm_correctness" and judge["measures"][0]["values"][str(a.id)] == 0.75
+    assert (judge["state"], judge["scored"], judge["total"], judge["requests"]) == ("partly", 1, 4, 3)
+    assert body["measures"] == []  # apart from the scores by rule
 
 
 def test_notes_say_what_was_different(client, db, make_run):
@@ -197,11 +199,10 @@ def test_notes_say_what_was_different(client, db, make_run):
     body = sheet(client, run)
     assert {x["name"]: x["thinksFirst"] for x in body["models"]} == {"cloud-x": False, a.name: False, b.name: True}
     assert body["notes"] == [
-        "The judge was off, so there are no judge scores.",
         "cloud-x does not accept these settings: temperature, seed. Its answers may change from run to run.",
         f"{b.name} always thinks before it answers, so it got more room and takes longer."]
     other, _, _ = make_run(judgeSkipped=True, judgeSkipReason="No key is set.")
-    assert sheet(client, other)["notes"] == ["There are no judge scores. No key is set."]
+    assert sheet(client, other)["judge"]["problem"] == "No key is set." and body["judge"]["problem"] is None
 
 
 # ── Old runs ──────────────────────────────────────────────
@@ -275,7 +276,7 @@ def test_item_gives_whole_text_for_every_model(client, db, make_run):
     assert body["item"] == {"id": items[0].id, "question": "Question 0", "expected": "1", "context": "The document"}
     first, second = body["answers"]
     assert first == {"modelId": a.id, "answerId": answer.id, "text": answer.text, "cutShort": False, "status": "cut_off",
-                     "outputTokens": 5000, "result": "right", "found": "1", "reason": "The rule said so.", "decidedBy": "rule", "score": None}
+                     "outputTokens": 5000, "result": "right", "found": "1", "reason": "The rule said so.", "decidedBy": "rule", "score": None, "judged": []}
     assert second["modelId"] == b.id and second["result"] == "wrong"
     missing = item_of(client, run, items[1])["answers"][1]
     assert (missing["answerId"], missing["status"], missing["text"], missing["result"]) == (None, "missing", "", "none")

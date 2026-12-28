@@ -28,6 +28,7 @@ export type SheetModel = {
   tps: number | null;
   speedUnit: "tokens" | "texts";
   cloud: boolean;
+  ref: string | null; // a cloud model with its company, to ask it again
   installed: boolean | null; // null: Ollama is off, so nobody can tell
   thinksFirst: boolean;
 };
@@ -44,6 +45,21 @@ export type SheetCell = {
   score: number | null;
 };
 export type Measure = { key: string; label: string; help: string; values: Record<number, number | null> };
+
+/** What a judge said about a run, and what is left to ask it. */
+export type JudgeSheet = {
+  state: "none" | "partly" | "done" | "going";
+  model: string | null; // whose scores these are, or who was asked and failed
+  scored: number; total: number; // answers
+  requests: number; // what is left to ask
+  problem: string | null;
+  measures: Measure[];
+  now: string | null; // the judge that would be asked now
+  provider: string | null; // its company; null: it runs on this computer
+  whyNot: string | null;
+  done: number; asking: number; // requests, while it is going
+};
+export type Judged = { key: string; label: string; score: number; reason: string };
 
 export type RunSheet = {
   runId: number;
@@ -63,6 +79,7 @@ export type RunSheet = {
   measures: Measure[];
   problems: string[];
   notes: string[];
+  judge?: JudgeSheet | null; // null: nothing to judge here, an old run, or a run that is still going
 };
 
 export type ItemAnswer = {
@@ -77,6 +94,7 @@ export type ItemAnswer = {
   reason: string;
   decidedBy: string | null;
   score: number | null;
+  judged?: Judged[];
 };
 export type ItemAnswers = {
   item: { id: number; question: string; expected: string; context: string | null };
@@ -130,8 +148,9 @@ export type DatasetDetail = Dataset & { items: (Question & { id: number })[] };
 /** What New run has to say before a run starts. */
 export type NewRunFacts = {
   codeProblem: string | null;
-  judge: { model: string; provider: string | null; problem: string | null } | null;
+  judge: { model: string; ref: string; provider: string | null; problem: string | null } | null;
   judgedTasks: Task[];
+  judgeRequests: Partial<Record<Task, number>>; // how often it is asked about each answer
   summariesDownload: boolean;
 };
 export type NewRun = {
@@ -164,6 +183,9 @@ export const getVerdict = (id: number, maxGb: number | null) => ask<Verdict>(`${
 export const getItem = (id: number, itemId: number) => ask<ItemAnswers>(`${run(id)}/items/${itemId}`);
 export const retryRun = (id: number) => ask<unknown>(`${run(id)}/retry`, { method: "POST" });
 export const stopRun = (id: number) => ask<unknown>(`${run(id)}/cancel`, { method: "POST" });
+/** Asks the judge about saved answers. The models are not asked again. */
+export const judgeSaved = (id: number) => ask<unknown>(`${run(id)}/judge`, { method: "POST" });
+export const stopJudging = (id: number) => ask<unknown>(`${run(id)}/judge`, { method: "DELETE" });
 export const exportAddress = (id: number, format: "csv" | "md" | "json") => `${run(id)}/export?format=${format}`;
 
 /** Your own right or wrong, or null to go back to what the rule said. */
@@ -199,13 +221,28 @@ export const getComparison = (a: Side, b: Side, maxGb: number | null) =>
 
 /** A key is never sent back, only that there is one. */
 export type Setting = { key: string; value: string | null; isSet: boolean };
-export type CloudOffer = { id: string; label: string; capabilities?: string[] };
+export type CloudModel = {
+  id: string; // with its company, as in "openai::name"
+  label: string;
+  created: number | null; // seconds
+  price: [asked: number, answered: number] | null; // dollars for a million tokens
+  capabilities: string[];
+};
+export type KeyState = "no_key" | "unchecked" | "works" | "refused" | "no_credit" | "not_allowed" | "no_model" | "private" | "busy" | "offline" | "other";
+export type Company = {
+  id: string; name: string; hasKey: boolean; state: KeyState; message: string;
+  said: string | null; // the company's own words
+  checkedAt: string | null; readAt: string | null; // when the list is from
+  models: CloudModel[];
+};
+export type Tested = { ok: boolean; message: string; details: string | null; sample: string | null; score: number | null; reason: string | null };
 export const getSettings = () => ask<Setting[]>("/api/settings");
 export const saveSetting = (key: string, value: string) => ask<Setting>(`/api/settings/${key}`, send("PUT", { value }));
-export const getOffers = () => ask<Record<string, CloudOffer[]>>("/api/settings/eval-models");
-export const getJudges = () => ask<Record<string, CloudOffer[]>>("/api/settings/judge-models");
+export const getCompanies = () => ask<Company[]>("/api/settings/providers");
+/** Asks the company now, for free, whether the saved key works and what it can use. `again`: credit may have been added. */
+export const checkCompany = (id: string, again = false) => ask<Company>(`/api/settings/providers/${id}/check${again ? "?again=true" : ""}`, { method: "POST" });
 export const testSetting = (wanted: { target: string; [value: string]: string }) =>
-  ask<{ ok: boolean; message: string; details: string | null }>("/api/settings/test-connection", send("POST", wanted));
+  ask<Tested>("/api/settings/test-connection", send("POST", wanted));
 export const deleteResults = () => ask<unknown>("/api/settings/wipe-data", send("POST"));
 
 export type Pair = {

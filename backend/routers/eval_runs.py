@@ -8,9 +8,9 @@ import json
 
 from backend.database import get_db
 from backend.scoring import bertscore, code_sandbox
-from backend.scoring.llm_judge import _provider_for_model, get_judge_client
-from backend.services import answers, export, progress, run_sheet, storage
-from backend.services.eval_runner import NO_SANDBOX, TASK_METRICS, is_judged, run_eval
+from backend.scoring.llm_judge import get_judge_model_name, judge_is_enabled, try_judge
+from backend.services import answers, export, judging, progress, providers, run_sheet, storage
+from backend.services.eval_runner import NO_SANDBOX, TASK_METRICS, is_judged, judge_scores_for, run_eval
 from backend.services.generate import PROMPT_VERSION
 from backend.services.task_info import task_of
 from backend.services.ollama import kind_of, list_models
@@ -22,20 +22,24 @@ from backend import models as db_models
 router = APIRouter(prefix="/api/eval-runs", tags=["eval-runs"])
 
 
-def _provider_for_judge_model(judge_model: str | None) -> str | None:
-    return _provider_for_model(judge_model)[0]
+def _judge_now(db: Session) -> tuple[str | None, str | None]:
+    """The judge from Settings and its company, or nothing when it is off."""
+    ref = get_judge_model_name(db) if judge_is_enabled(db) else None
+    return ref, providers.split(ref)[0] if ref else None
 
 
-def _get_judge_snapshot(db: Session) -> tuple[str | None, str | None]:
-    judge_enabled_setting = db.query(db_models.Setting).filter(db_models.Setting.key == "judge_enabled").first()
-    judge_enabled = True
-    if judge_enabled_setting and judge_enabled_setting.value is not None:
-        judge_enabled = judge_enabled_setting.value.strip().lower() not in {"", "0", "false", "no", "off"}
-    if not judge_enabled:
-        return None, None
-    judge_setting = db.query(db_models.Setting).filter(db_models.Setting.key == "judge_model").first()
-    judge_model = judge_setting.value.strip() if judge_setting and judge_setting.value else None
-    return judge_model, _provider_for_judge_model(judge_model)
+async def _why_no_judge(db: Session, ref: str, in_ollama: list[dict] | None) -> str | None:
+    """Tries the judge with one tiny question before a run counts on it. Costs a little when it is in the cloud."""
+    provider, name = providers.split(ref)
+    if provider == "ollama":
+        if in_ollama is None:
+            return providers.explain(provider, None).message
+        here = {m.get("name", "") for m in in_ollama}
+        return None if name in here or f"{name}:latest" in here else f"{name} is not on this computer."
+    judged = await asyncio.to_thread(try_judge, db, ref)
+    if judged.score is not None:
+        return None
+    return judged.problem.message if judged.problem else judged.rationale
 
 
 @router.get("", response_model=list[EvalRunOut])
@@ -50,7 +54,7 @@ def _why_not_these(db: Session, payload: EvalRunCreate, in_ollama: list[dict] | 
         return "One of these models is no longer here. Reload the page and choose again."
     abilities = {m.get("name"): m.get("capabilities") for m in in_ollama or []}
     wanted = "embeddings" if payload.task_type == "embedding" else "answers"
-    for name, family in [*local, *((name, "cloud") for name in payload.cloud_models)]:
+    for name, family in [*local, *((providers.shown(name), "cloud") for name in payload.cloud_models)]:
         if kind_of(name, family, abilities.get(name)) != wanted:
             short = name.removesuffix(":latest")
             if wanted == "answers":
@@ -67,7 +71,11 @@ async def create_eval_run(
     if not payload.model_ids and not payload.cloud_models:
         raise HTTPException(status_code=400, detail="At least one local or cloud model must be selected")
 
-    if problem := _why_not_these(db, payload, await list_models()):
+    payload.cloud_models = [providers.from_before(name) for name in payload.cloud_models]
+    if unknown := [name for name in payload.cloud_models if providers.split(name)[0] == "ollama"]:
+        raise HTTPException(status_code=400, detail=f"{unknown[0]} does not say which company it is from. Choose it again.")
+    in_ollama = await list_models()
+    if problem := _why_not_these(db, payload, in_ollama):
         raise HTTPException(status_code=400, detail=problem)
 
     dataset_item_count: int | None = None
@@ -83,7 +91,10 @@ async def create_eval_run(
         if dataset_item_count == 0:
             raise HTTPException(status_code=400, detail="Selected dataset contains no items")
 
-    judge_model, judge_provider = _get_judge_snapshot(db) if payload.use_judge else (None, None)
+    judge_model, judge_provider = _judge_now(db) if payload.use_judge else (None, None)
+    if judge_model and is_judged(payload.task_type):
+        if problem := await _why_no_judge(db, judge_model, in_ollama):
+            raise HTTPException(status_code=409, detail=f"The judge cannot score now. {problem}")
 
     config = EvalRunConfig(
         model_ids=payload.model_ids,
@@ -118,14 +129,13 @@ Installed = Annotated[set[str] | None, Depends(installed_names)]
 def get_facts(db: Session = Depends(get_db)):
     """What someone should know before starting a run."""
     judge = None
-    model, provider = _get_judge_snapshot(db)
-    if model:
-        client, _, anthropic_client, problem = get_judge_client(db)
-        judge = JudgeFacts(model=model, provider=None if provider == "ollama" else provider,
-                           problem=problem or (None if client or anthropic_client else "It has no key yet."))
+    ref, provider = _judge_now(db)
+    if ref:
+        judge = JudgeFacts(model=providers.shown(ref), ref=ref, provider=None if provider == "ollama" else provider, problem=judging.not_ready(db))
     return NewRunFacts(
         code_problem=None if code_sandbox.available() else NO_SANDBOX, judge=judge,
         judged_tasks=[task for task in TASK_METRICS if is_judged(task)],
+        judge_requests={task: len(judge_scores_for(task)) for task in TASK_METRICS if is_judged(task)},
         summaries_download=bertscore.needs_download())
 
 
@@ -221,10 +231,33 @@ async def retry_eval_run(run_id: int, db: Session = Depends(get_db)):
     return run
 
 
+@router.post("/{run_id}/judge", status_code=202)
+async def judge_saved_answers(run_id: int, db: Session = Depends(get_db)):
+    """Ask the judge about answers that are saved and have no scores yet. No other model is asked."""
+    run = storage.get_eval_run(db, run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Eval run not found")
+    if judging.job_of(run_id):
+        raise HTTPException(status_code=409, detail="The judge is at work on this run already.")
+    if problem := judging.why_not(db, run):
+        raise HTTPException(status_code=409, detail=problem)
+    asyncio.create_task(judging.judge_saved(run_id))
+    return {"started": True}
+
+
+@router.delete("/{run_id}/judge")
+def stop_judging(run_id: int):
+    """The request that is on its way is still answered, and its score kept."""
+    judging.stop(run_id)
+    return {"stopping": True}
+
+
 def _why_not_again(db: Session, run: db_models.EvalRun, in_ollama: list[dict] | None) -> str | None:
     config = run.config_json or {}
     if answers.is_going(run):
         return "This run is still going."
+    if judging.job_of(run.id):
+        return "The judge is still scoring this run. Try again when it has finished."
     if config.get("evidence"):
         return "This is an old run, made under other rules. Start a new run with the same questions instead."
     if config.get("promptVersion", PROMPT_VERSION) != PROMPT_VERSION:

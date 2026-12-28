@@ -62,6 +62,9 @@ def send_chat(
             settings["reasoning_effort"] = "none"
         if seed is not None:
             settings["seed"] = seed
+        extra = getattr(client, "extra_body", None)  # what this company needs beside the usual, such as OpenRouter's privacy
+        if isinstance(extra, dict):
+            settings["extra_body"] = extra
         call, read, limit = client.chat.completions.create, _read_openai, "max_tokens"
         messages = [*([{"role": "system", "content": system}] if system else []), {"role": "user", "content": prompt}]
 

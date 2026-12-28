@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
-import { API, expect, ollama, quiet, runId, tab, test } from "./helpers";
+import { cloudModel, companies } from "./fixtures";
+import { API, expect, ollama, open, quiet, runId, tab, test } from "./helpers";
 
 const models = (page: Page) => page.getByRole("group", { name: "Models" });
 const bar = (page: Page) => page.getByRole("slider", { name: /^Good enough means at least/ });
@@ -27,9 +28,9 @@ async function caught(page: Page) {
 /** A key is set for OpenAI. The browser is told so; the server knows of no key, and nobody is called. */
 async function withKey(page: Page, more: { key: string; value: string }[] = []) {
   await page.route("**/api/settings", (r) => r.fulfill({ json: [{ key: "allowed_eval_providers", value: '["openai"]' }, ...more] }));
-  await page.route("**/api/settings/eval-models", (r) => r.fulfill({ json: {
-    openai: [{ id: "gpt-5.4-nano", label: "gpt-5.4-nano", capabilities: ["text"] }, { id: "text-embedding-3-small", label: "text-embedding-3-small", capabilities: ["embedding"] }],
-    anthropic: [{ id: "claude-not-allowed", label: "Not allowed", capabilities: ["text"] }] } }));
+  await page.route("**/api/settings/providers", (r) => r.fulfill({ json: companies({
+    openai: { models: [cloudModel("openai::gpt-5.4-nano"), cloudModel("openai::text-embedding-3-small", { capabilities: ["embedding"] })] },
+    anthropic: { models: [cloudModel("anthropic::claude-not-allowed", { label: "Not allowed" })] } }) }));
 }
 
 /** Presses Tab until something with this name has the focus. */
@@ -185,7 +186,7 @@ test("cloud models need a key and show the warning", async ({ page }) => {
   await expect(page.locator(".side .big")).toHaveText("70");
   const sent = await caught(page);
   await start(page).click();
-  await expect.poll(() => sent[0]?.cloudModels).toEqual(["gpt-5.4-nano"]);
+  await expect.poll(() => sent[0]?.cloudModels).toEqual(["openai::gpt-5.4-nano"]);
 });
 
 test("a cloud model in the address is chosen, and named when it cannot be", async ({ page }) => {
@@ -196,14 +197,71 @@ test("a cloud model in the address is chosen, and named when it cannot be", asyn
   await expect(page.getByRole("checkbox", { name: "gpt-5.4-nano" })).toBeChecked();
 });
 
+const JUDGE = { model: "gpt-5.4-nano", ref: "openai::gpt-5.4-nano", provider: "openai", problem: null };
+const judged = (page: Page, judge: object = JUDGE) => page.route("**/api/eval-runs/facts", (r) => r.fulfill({ json: {
+  codeProblem: null, judge, judgedTasks: ["reasoning"], judgeRequests: { reasoning: 1 }, summariesDownload: false } }));
+
+test("a judge whose key is refused is said before the start, and the run can go without it", async ({ page }) => {
+  await judged(page);
+  let state = "refused";
+  await page.route("**/api/settings/providers/openai/check*", (r) => r.fulfill({ json: companies({ openai: { state: state as "refused", message: state === "works" ? "" : "OpenAI refused this key." } })[0] }));
+  const sent = await caught(page);
+  await open(page, "/new");
+  await expect(page.getByRole("alert").filter({ hasText: "is not ready" })).toContainText("gpt-5.4-nano is not ready. OpenAI refused this key. You can run without it");
+  await expect(page.locator(".side")).not.toContainText("costs money");
+  await page.getByRole("button", { name: "Start without the judge" }).click();
+  await expect.poll(() => sent[0]?.useJudge).toBe(false);
+  await open(page, "/new");
+  state = "works";
+  await page.getByRole("button", { name: "Check it again" }).click();
+  await expect(page.getByText("Its key works.")).toBeVisible();
+  await expect(start(page)).toBeVisible();
+});
+
+test.describe("a judge that fails when the run is to start", () => {
+  test.use({ expectedErrors: /409/ });
+  test("stops the start, says why, and offers to go on without it", async ({ page }) => {
+    await judged(page);
+    await page.route("**/api/settings/providers/openai/check*", (r) => r.fulfill({ json: companies({ openai: {} })[0] }));
+    const sent: { useJudge: boolean }[] = [];
+    await page.route("**/api/eval-runs", (r) => {
+      sent.push(r.request().postDataJSON());
+      return sent.length === 1 ? r.fulfill({ status: 409, json: { detail: "The judge cannot score now. OpenAI says this account has no credit left." } })
+        : r.fulfill({ status: 201, json: { id: runId("math"), status: "pending", configJson: {}, timestamp: null } });
+    });
+    await show(page);
+    await start(page).click();
+    await expect(page.getByText("The run did not start, because the judge cannot score now.")).toBeVisible();
+    await expect(page.getByText("OpenAI says this account has no credit left.")).toBeVisible();
+    await page.getByRole("button", { name: "Start without the judge" }).click();
+    await expect(page).toHaveURL(/\/runs\/\d+$/);
+    expect(sent.map((s) => s.useJudge)).toEqual([true, false]);
+  });
+});
+
+test("many cloud models can be searched, and what is ticked stays in view", async ({ page }) => {
+  await page.route("**/api/settings", (r) => r.fulfill({ json: [] }));
+  await page.route("**/api/settings/providers", (r) => r.fulfill({ json: companies({ openrouter: {
+    models: Array.from({ length: 300 }, (_, n) => cloudModel(`openrouter::birch/writer-${n}`, { price: [n, 2 * n] })) } }) }));
+  await show(page);
+  await page.getByText("More options").click();
+  await page.getByLabel("Search the cloud models").fill("writer-299");
+  await page.getByRole("checkbox", { name: "birch/writer-299 $299.00 in, $598.00 out" }).check();
+  await page.getByLabel("Search the cloud models").fill("writer-17");
+  await expect(page.getByRole("group", { name: "OpenRouter" }).getByRole("checkbox")).toHaveCount(12);
+  await page.getByLabel("Search the cloud models").fill("nothing like it");
+  await expect(page.getByRole("checkbox", { name: /writer-299/ })).toBeChecked();
+});
+
 test("judge off for one run", async ({ page }) => {
   await page.route("**/api/eval-runs/facts", (r) => r.fulfill({ json: {
-    codeProblem: null, judge: { model: "gpt-5.4-nano", provider: "openai", problem: null }, judgedTasks: ["reasoning"], summariesDownload: false } }));
+    codeProblem: null, judge: JUDGE, judgedTasks: ["reasoning"], judgeRequests: { reasoning: 1 }, summariesDownload: false } }));
+  await page.route("**/api/settings/providers/openai/check*", (r) => r.fulfill({ json: companies({ openai: {} })[0] }));
   const sent = await caught(page);
   await show(page);
-  const paid = page.locator(".side").getByText("The judge, gpt-5.4-nano, gets the questions and answers through OpenAI. That may cost money.");
-  await expect(paid).toBeVisible(); // also while More options is closed
-  await page.getByText("More options").click();
+  const paid = page.locator(".side").getByText("The judge, gpt-5.4-nano, gets the questions and answers through OpenAI: about 61 small requests, one of them now to see that it works. This costs money.");
+  await expect(paid).toBeVisible();
+  await expect(page.getByText("Its key works.")).toBeVisible();
   await page.getByRole("checkbox", { name: "Let gpt-5.4-nano score the answers too" }).uncheck();
   await expect(paid).toHaveCount(0);
   await start(page).click();
@@ -233,7 +291,7 @@ test("tasks without right or wrong have no bar", async ({ page }) => {
 
 test("code is off with the reason when there is no sandbox", async ({ page }) => {
   await page.route("**/api/eval-runs/facts", (r) => r.fulfill({ json: {
-    codeProblem: "Code questions are switched off: this computer has no sandbox.", judge: null, judgedTasks: [], summariesDownload: false } }));
+    codeProblem: "Code questions are switched off: this computer has no sandbox.", judge: null, judgedTasks: [], judgeRequests: {}, summariesDownload: false } }));
   await show(page, "?task=code");
   await expect(task(page, "Code")).toBeDisabled();
   await expect(page.getByText("Code questions are switched off: this computer has no sandbox.")).toBeVisible();

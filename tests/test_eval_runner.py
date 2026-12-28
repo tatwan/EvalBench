@@ -68,7 +68,6 @@ class World:
     def judged_by(self, judge):
         self.monkeypatch.setattr(eval_runner, "judge_is_enabled", lambda db: True)
         self.monkeypatch.setattr(eval_runner, "get_judge_model_name", lambda db: "judge")
-        self.monkeypatch.setattr(eval_runner, "get_judge_client", lambda db: (object(), "judge", None, None))
         self.monkeypatch.setattr(eval_runner, "evaluate_with_llm", judge)
 
     def status(self):
@@ -126,8 +125,8 @@ async def test_models_run_in_turn(world):
 async def test_local_and_cloud_take_the_same_path(world):
     world.answers_with(solve)
     await eval_runner.run_eval(world.run(models=("a",), cloudModels=["gpt-test"]))
-    assert [name for name, _ in world.asked] == ["a", "a", "gpt-test", "gpt-test"]
-    cloud = world.db.query(m.Model).filter_by(name="gpt-test").one()
+    assert [name for name, _ in world.asked] == ["a", "a", "openai::gpt-test", "openai::gpt-test"]
+    cloud = world.db.query(m.Model).filter_by(name="openai::gpt-test").one()
     assert cloud.family == "cloud"
     verdict = world.verdict()
     assert verdict.scores == {world.models[0].id: 2, cloud.id: 2} and verdict.pick == world.models[0].id
@@ -371,7 +370,7 @@ async def test_progress_says_which_answer_and_how_it_went(world):
 async def test_judges_get_the_right_material(world):
     seen = []
     world.answers_with(lambda *_: "4")
-    world.judged_by(lambda db, metric, question, answer, context_text="", expected_text="":
+    world.judged_by(lambda db, metric, question, answer, context_text="", expected_text="", judge=None:
                     seen.append((metric, question, answer, context_text, expected_text)) or JudgeScore(0.75, "Good"))
     await eval_runner.run_eval(world.run(items=MATH[:1], models=("a",)))
     assert seen == [("llm_correctness", MATH[0][0], "4", MATH[0][0], "4")]
@@ -382,7 +381,7 @@ async def test_judges_get_the_right_material(world):
 async def test_summary_judge_sees_article(world):
     seen = {}
     world.answers_with(lambda *_: "Short")
-    world.judged_by(lambda db, metric, question, answer, context_text="", expected_text="":
+    world.judged_by(lambda db, metric, question, answer, context_text="", expected_text="", judge=None:
                     seen.update({metric: context_text}) or JudgeScore(1.0, ""))
     await eval_runner.run_eval(world.run("summarization", [("THE ARTICLE", "ref")], models=("a",)))
     assert seen["llm_faithfulness"] == "THE ARTICLE"

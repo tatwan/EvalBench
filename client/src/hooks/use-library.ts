@@ -1,10 +1,10 @@
 /** Models, questions and past runs: what every page outside a run reads. */
 import { useQuery } from "@tanstack/react-query";
-import { getDataset, getDatasets, getFacts, getModels, getOllamaStatus, getSummaries } from "@/lib/api";
+import { getCompanies, getDataset, getDatasets, getFacts, getModels, getOllamaStatus, getSummaries } from "@/lib/api";
 import { isOver } from "@/lib/past-runs";
 
 export const MODELS = ["/api/models"], DATASETS = ["/api/datasets"], SUMMARIES = ["summaries"];
-export const SETTINGS = ["/api/settings"], OFFERS = ["/api/settings/eval-models"], JUDGES = ["/api/settings/judge-models"], FACTS = ["new-run-facts"];
+export const SETTINGS = ["/api/settings"], COMPANIES = ["companies"], FACTS = ["new-run-facts"], JUDGE_CHECK = ["judge-check"];
 export const datasetKey = (id: number) => ["dataset", id];
 
 export const useAllModels = () => useQuery({ queryKey: MODELS, queryFn: getModels, staleTime: 0 });
@@ -18,6 +18,8 @@ export function useOllamaOff(): boolean | undefined {
 }
 export const useAllDatasets = () => useQuery({ queryKey: DATASETS, queryFn: getDatasets, staleTime: 0 });
 export const useOneDataset = (id: number) => useQuery({ queryKey: datasetKey(id), queryFn: () => getDataset(id), staleTime: 0 });
+/** Every company with the state of its key and its models. Reading it lets the server renew lists that are old. */
+export const useCompanies = () => useQuery({ queryKey: COMPANIES, queryFn: getCompanies, staleTime: 5 * 60_000 });
 export const useFacts = () => useQuery({ queryKey: FACTS, queryFn: getFacts, staleTime: 0 });
 
 /** Every run in short, newest first. While one is going, they are read again, so its result shows up by itself. */

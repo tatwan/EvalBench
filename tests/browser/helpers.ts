@@ -36,7 +36,7 @@ export const test = base.extend<{ expectedErrors: RegExp | null }>({
 export { expect };
 
 export const ADDRESSES = [
-  "/", "/new", "/runs", "/runs/1", "/compare", "/models", "/models/2", "/datasets", "/datasets/11", "/settings", "/arena", "/arena/leaderboard", "/guide",
+  "/", "/new", "/runs", "/runs/1", "/compare", "/models", "/models/2", "/datasets", "/datasets/11", "/settings", "/settings/judge", "/settings/ollama", "/settings/look", "/settings/data", "/arena", "/arena/leaderboard", "/guide",
 ];
 
 /** The next thing on the page. In Safari, Tab alone passes over links and buttons unless a setting is on; with Option it stops at all. */

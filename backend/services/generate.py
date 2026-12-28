@@ -17,7 +17,8 @@ import httpx
 from sqlalchemy.orm import Session
 
 from backend.models import ResponseCache
-from backend.scoring.llm_judge import _provider_for_model, get_model_client
+from backend.scoring.llm_judge import get_model_client
+from backend.services import providers
 from backend.services.ollama import get_ollama_base
 from backend.services.provider_chat import send_chat
 
@@ -86,9 +87,11 @@ def build_prompt(task_type: str, question: str, context: str | None) -> str:
 def is_permanent_error(message: str | None) -> bool:
     """Asking again will not help: the key, the account or the model is the problem."""
     text = (message or "").lower()
+    if providers.passes_by_itself(text) and "insufficient_quota" not in text:
+        return False
     return any(marker in text for marker in (
         "incorrect api key", "invalid api key", "api key not valid", "authentication", "unauthorized", "forbidden",
-        "permission denied", "quota", "billing", "token was rejected", "error code: 401", "error code: 403",
+        "permission denied", "quota", "billing", "credit", "error code: 402", "token was rejected", "error code: 401", "error code: 403",
         "error code: 404", "model not found", "not found, try pulling", "does not exist",
     )) or bool(re.search(r"model '.*' not found", text))
 
@@ -213,7 +216,7 @@ async def _ask_with_retry(db: Session, name: str, local: bool, prompt: str, sett
                 return await _ask_local(name, prompt, settings)
             return await _ask_cloud(db, name, prompt, settings)
         except Exception as error:
-            message = str(error) or type(error).__name__
+            message = providers.without_keys(str(error)) or type(error).__name__
             if last_try or is_permanent_error(message):
                 return Reply("failed", error=message, settings_used=asdict(settings))
             await asyncio.sleep(RETRY_WAIT_S)
@@ -221,7 +224,7 @@ async def _ask_with_retry(db: Session, name: str, local: bool, prompt: str, sett
 
 
 async def ask(db: Session, model_name: str, prompt: str, settings: Settings = Settings()) -> Reply:
-    local = _provider_for_model(model_name)[0] == "ollama"
+    local = providers.split(model_name)[0] == "ollama"
     digest = (await _local_model(model_name)).get("digest") if local else None
 
     # Reuse needs an exact model version. A cloud name can change what it points to.
@@ -254,7 +257,7 @@ async def ask(db: Session, model_name: str, prompt: str, settings: Settings = Se
 
 async def embed(db: Session, model_name: str, texts: list[str]) -> Embedded:
     """All the texts in one request. Retried once, like a question."""
-    local = _provider_for_model(model_name)[0] == "ollama"
+    local = providers.split(model_name)[0] == "ollama"
     digest = (await _local_model(model_name)).get("digest") if local else None
     for last_try in (False, True):
         try:
@@ -269,7 +272,7 @@ async def embed(db: Session, model_name: str, texts: list[str]) -> Embedded:
                 raise RuntimeError("The model did not return a vector for every text.")
             return Embedded(vectors, seconds, digest)
         except Exception as error:
-            message = str(error) or type(error).__name__
+            message = providers.without_keys(str(error)) or type(error).__name__
             if last_try or is_permanent_error(message):
                 return Embedded(digest=digest, error=message)
             await asyncio.sleep(RETRY_WAIT_S)

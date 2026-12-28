@@ -7,6 +7,7 @@ import { reasonWords, shortName } from "@/lib/verdict-words";
 import { Alert } from "./Alert";
 import type { Open } from "./AnswerGrid";
 import { Icon } from "./Icon";
+import { JudgeSaid } from "./JudgeCard";
 
 const LONG = 60; // characters; a longer expected answer is text to read, not a value to compare
 
@@ -99,6 +100,7 @@ function OneAnswer({ sheet, runId, open, name, number, live, onDecide }: Props &
           <p className="ot">The model’s own words</p>
           <Text className="out" text={answer.text || "It gave an empty answer."} name="Full answer" long={0} />
           {answer.status === "cut_off" && <p className="fine">It ran out of room, so its answer stops early.</p>}
+          <JudgeSaid judged={answer.judged} />
           {live && result !== "unchecked" && <p className="fine" style={{ marginTop: 10 }}>You can {result === "unclear" ? "settle" : "correct"} this when the run ends.</p>}
           {!live && answer.answerId !== null && (result === "unclear" ? (
             <div className="choose">

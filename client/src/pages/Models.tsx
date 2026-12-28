@@ -183,7 +183,7 @@ function Details({ model, tests, speed }: Known) {
         {shown.length ? <ul className="tests">{shown.map((t) => <TestLine key={t.run.id} test={t} />)}</ul>
           : <p className="mut">Nothing yet.{model.isInstalled && " Give it some questions to see what it is good at."}</p>}
         {shown.length < sorted.length && <button type="button" className="link" onClick={() => setAll(true)}>Show {sorted.length - shown.length} more</button>}
-        {model.votes.total > 0 && <p className="fine" style={{ marginTop: 10 }}>Blind votes in the Arena: chosen {model.votes.won} of {model.votes.total} times.</p>}
+        {model.votes.total > 0 && <p className="fine" style={{ marginTop: 10 }}>Blind votes: chosen {model.votes.won} of {model.votes.total} times.</p>}
       </div>
       <div>
         <h4>What it is</h4>

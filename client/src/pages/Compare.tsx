@@ -37,7 +37,7 @@ export default function Compare() {
     <div className="page">
       {!shown && (
         <div>
-          <h1 className="t1" tabIndex={-1}>Compare two models</h1>
+          <h1 className="t1" tabIndex={-1}>Side by side</h1>
           <p className="lede">Two models that had the same questions, from one run or from two.</p>
         </div>
       )}

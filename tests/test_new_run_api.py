@@ -79,8 +79,10 @@ def test_what_ollama_says_decides_before_the_name(client, db, world, ollama_has)
 
 
 def test_cloud_models_are_checked_too(client, world):
-    assert start(client, world, cloudModels=["text-embedding-3-small"]).status_code == 400
-    assert start(client, world, cloudModels=["gpt-5.4-nano"]).status_code == 201
+    assert start(client, world, cloudModels=["openai::text-embedding-3-small"]).status_code == 400
+    assert start(client, world, cloudModels=["openai::gpt-5.4-nano"]).status_code == 201
+    assert start(client, world, cloudModels=["gpt-5.4-nano"]).json()["configJson"]["cloudModels"] == ["openai::gpt-5.4-nano"]  # an old link
+    assert start(client, world, cloudModels=["nobody-knows"]).status_code == 400
 
 
 def test_a_model_that_is_gone_is_not_left_out_in_silence(client, world):
@@ -88,7 +90,8 @@ def test_a_model_that_is_gone_is_not_left_out_in_silence(client, world):
     assert refused.status_code == 400 and "no longer here" in refused.json()["detail"]
 
 
-def test_the_judge_can_be_off_for_one_run(client, db, world):
+def test_the_judge_can_be_off_for_one_run(client, db, world, ollama_has):
+    ollama_has([{"name": "qwen3:1.7b", "capabilities": ["completion"]}])
     db.add(m.Setting(key="judge_model", value="qwen3:1.7b"))
     db.commit()
     on, off = start(client, world).json()["configJson"], start(client, world, useJudge=False).json()["configJson"]
@@ -117,10 +120,11 @@ def test_the_judge_and_what_it_lacks(client, db):
     assert facts(client)["judge"] is None
     db.add(judge := m.Setting(key="judge_model", value="gpt-5.4-nano"))
     db.commit()
-    assert facts(client)["judge"] == {"model": "gpt-5.4-nano", "provider": "openai", "problem": "It has no key yet."}
+    assert facts(client)["judge"] == {
+        "model": "gpt-5.4-nano", "ref": "openai::gpt-5.4-nano", "provider": "openai", "problem": "There is no OpenAI key yet."}
     judge.value = "qwen3:1.7b"
     db.commit()
-    assert facts(client)["judge"] == {"model": "qwen3:1.7b", "provider": None, "problem": None}
+    assert facts(client)["judge"] == {"model": "qwen3:1.7b", "ref": "qwen3:1.7b", "provider": None, "problem": None}
     db.add(m.Setting(key="judge_enabled", value="false"))
     db.commit()
     assert facts(client)["judge"] is None

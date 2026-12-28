@@ -222,7 +222,7 @@ def test_route_unknown_run(client):
 
 def test_the_bar_is_saved_with_the_run(client, db, make_run):
     _, models, items = make_run()
-    body = {"modelIds": [models[0].id], "taskType": "reasoning", "datasetId": items[0].dataset_id}
+    body = {"modelIds": [models[0].id], "taskType": "reasoning", "datasetId": items[0].dataset_id, "useJudge": False}
     assert client.post("/api/eval-runs", json=body).json()["configJson"]["bar"] == 0.7
     assert client.post("/api/eval-runs", json={**body, "bar": 0.9}).json()["configJson"]["bar"] == 0.9
     assert client.post("/api/eval-runs", json={**body, "bar": 1.5}).status_code == 422

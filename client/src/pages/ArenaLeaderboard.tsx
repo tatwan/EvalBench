@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Alert } from "@/components/pick/Alert";
+import { Way } from "@/components/pick/RunParts";
 import { getRanking } from "@/lib/api";
 import { sizeWords, shortName } from "@/lib/verdict-words";
 import { RANKING } from "./Arena";
@@ -11,8 +12,9 @@ export default function ArenaLeaderboard() {
   const { data, isError, refetch } = useQuery({ queryKey: RANKING, queryFn: getRanking, staleTime: 0 });
   return (
     <div className="page">
+      <Way to="/arena" name="Blind vote" here="Ranking" />
       <div className="top">
-        <div><h1 className="t1" tabIndex={-1}>Arena ranking</h1><p className="lede">From your blind votes only. It says what you like to read, not which answers are right.</p></div>
+        <div><h1 className="t1" tabIndex={-1}>Ranking</h1><p className="lede">From your blind votes only. It says what you like to read, not which answers are right.</p></div>
         <Link className="btn b-brand" href="/arena">Vote again</Link>
       </div>
       {!data ? (isError
