@@ -215,3 +215,32 @@ def test_a_conversion_is_not_a_second_guess():
 def test_naming_both_alternatives_is_unclear(answer, result):
     question = "Sentence: Tom threw the ball to Jim because he was open.\nQuestion: Who was open, Tom or Jim?\nAnswer with one name only."
     assert check_answer("qa", answer, "Jim", question, []).result == result
+
+
+# ── Numbers a person would read differently: unclear, not wrong and not right ──
+
+WORKING = " Here is the working." + " First add the prices, then take off the discount, then check the total again." * 5 + " That was 3 shirts and 2 pairs of pants."
+
+
+@pytest.mark.parametrize("answer,expected", [
+    # right, but written in another way
+    ("It will take John 3 hours and 30 minutes.", "3.5"), ("3 hours 30 min", "3.5"), ("It takes 1 hour and 15 minutes.", "75"),
+    ("Three and a half hours.", "3.5"), ("It takes 3 and a half hours", "3.5"), ("There are seven apples.", "7"),
+    ("She has twenty-one left.", "21"), ("He sold two hundred and five clips.", "205"), ("She pays 85 dollars and 50 cents.", "85.5"),
+    # right, then explained at length
+    ("Sam spends $85.50." + WORKING, "85.5"), ("**Answer: 85.5**\n" + WORKING, "85.5"), ("Let me see. The answer is 85.5." + WORKING, "85.5"),
+    # the expected number, but turned down
+    ("The answer is not 18", "18"), ("9*2=18? No, that is wrong.", "18"), ("It cannot be 18.", "18"), ("18 is incorrect.", "18"),
+])
+def test_a_number_that_needs_a_person_is_unclear(answer, expected):
+    assert check_number(answer, expected).result == "unclear"
+
+
+@pytest.mark.parametrize("answer,expected,result", [
+    ("It will take 4 hours and 30 minutes.", "3.5", "wrong"), ("There are eight apples.", "7", "wrong"), ("I have no idea.", "7", "wrong"),
+    ("Sam spends $80." + WORKING, "85.5", "wrong"), ("One of them is wrong. So 12.", "5", "wrong"),
+    ("It is not 17, so the answer is 18.", "18", "right"), ("No discount applies. She pays $18.", "18", "right"),
+    ("Seven plus one is 8", "8", "right"),
+])
+def test_other_numbers_are_still_decided(answer, expected, result):
+    assert check_number(answer, expected).result == result

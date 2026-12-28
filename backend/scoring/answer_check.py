@@ -106,6 +106,42 @@ def _expected_number(expected: str) -> float | None:
     return None
 
 
+_WORD_VALUES = {word: n for n, word in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen".split())}
+_WORD_VALUES |= {word: n * 10 for n, word in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
+_WORD_SCALES = {"hundred": 100, "thousand": 1000, "million": 1_000_000}
+_WORD = "|".join([*_WORD_VALUES, *_WORD_SCALES])
+_IN_WORDS = re.compile(rf"\b(?:{_WORD})(?:[\s-]+(?:and[\s-]+)?(?:{_WORD}))*\b", re.I)
+_AND_A_HALF = re.compile(r"\s+and\s+a\s+half\b", re.I)
+# Hours and minutes, dollars and cents: the large unit, the small one, and how many small ones make a large one.
+_TWO_UNITS = [
+    (re.compile(r"(\d+)\s*(?:hours?|hrs?|h)\b[\s,]*(?:and\s+)?(\d+)\s*(?:minutes?|mins?|m)\b", re.I), 60),
+    (re.compile(r"(\d+)\s*(?:minutes?|mins?)\b[\s,]*(?:and\s+)?(\d+)\s*(?:seconds?|secs?|s)\b", re.I), 60),
+    (re.compile(r"(\d+)\s*dollars?\b[\s,]*(?:and\s+)?(\d+)\s*cents?\b", re.I), 100),
+]
+
+
+def _otherwise_written(text: str) -> list[float]:
+    """Amounts not written as one number: "three and a half", "3 hours and 30 minutes"."""
+    found = []
+    for m in _IN_WORDS.finditer(text):
+        total = part = 0
+        for word in re.findall(_WORD, m.group().lower()):
+            if word == "hundred":
+                part = (part or 1) * 100
+            elif word in _WORD_SCALES:
+                total, part = total + (part or 1) * _WORD_SCALES[word], 0
+            else:
+                part += _WORD_VALUES[word]
+        found.append(total + part + (0.5 if _AND_A_HALF.match(text, m.end()) else 0))
+    found += [int(m[1]) + 0.5 for m in re.finditer(rf"(\d+){_AND_A_HALF.pattern}", text, re.I)]
+    for pattern, small in _TWO_UNITS:
+        for m in pattern.finditer(text):
+            found += [int(m[1]) + int(m[2]) / small, int(m[1]) * small + int(m[2])]
+    return found
+
+
 def check_number(answer: str, expected: str) -> Check:
     target = _expected_number(expected)
     if target is None:
@@ -114,13 +150,24 @@ def check_number(answer: str, expected: str) -> Check:
         return _EMPTY
     text = _plain_maths(answer).rstrip()
     numbers = _numbers(text)
+    first_sentence = next(iter(_sentences(text)), "")
+    if any(_same(v, target) for v in _otherwise_written(first_sentence) + _otherwise_written(text[-NEAR_THE_END:])):
+        if not numbers or not _same(numbers[-1][0], target):
+            return Check("unclear", "The expected amount seems to be there, but it is not written as one number.")
     if not numbers:
         return Check("wrong", "The answer has no number in it.")
-    value, written, _ = numbers[-1]
+
+    value, written, position = numbers[-1]
     if _same(value, target):
+        if _doubted(text[:position], text[position + len(written):]):
+            return Check("unclear", "The final number is the expected one, but the text may be turning it down.", written)
         return Check("right", "The final number is the expected one.", written)
     if any(_same(v, target) and pos >= len(text) - NEAR_THE_END for v, _, pos in numbers):
         return Check("unclear", "The expected number is near the end, but it is not the final number.", written)
+    # Answered first, then explained at length.
+    stated = [_numbers(first_sentence)[-1:], _numbers(_final_statement(text))[:1]]
+    if any(_same(v, target) for found in stated for v, _, _ in found):
+        return Check("unclear", "It states the expected number, but goes on to end with another.", written)
     return Check("wrong", "The final number is not the expected one.", written)
 
 
