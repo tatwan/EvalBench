@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { getItem, getSheet, getVerdict, type RunSheet, type Verdict } from "@/lib/api";
 
 const FINISHED = ["completed", "failed", "cancelled"];
@@ -47,13 +47,19 @@ export function useItemOf(sheet: RunSheet, itemId: number) {
   });
 }
 
+/** Asks the server now. A question that is already on its way was asked before the latest change, so its answer is waited for and not used. */
+export async function readNow<T>(client: QueryClient, queryKey: unknown[], queryFn: () => Promise<T>): Promise<T> {
+  await client.getQueryCache().find({ queryKey })?.promise?.catch(() => {});
+  return client.fetchQuery({ queryKey, queryFn, staleTime: 0 });
+}
+
 /** Read everything about a run again, and give back what it says now. */
 export function useReadAgain(id: number, maxGb: number | null, round: number) {
   const client = useQueryClient();
   return useCallback(async (): Promise<{ sheet: RunSheet; verdict: Verdict }> => {
     const [sheet, { verdict }] = await Promise.all([
-      client.fetchQuery({ queryKey: sheetKey(id), queryFn: () => getSheet(id), staleTime: 0 }),
-      client.fetchQuery({ queryKey: verdictKey(id, maxGb, round), queryFn: () => askVerdict(id, maxGb), staleTime: 0 }),
+      readNow(client, sheetKey(id), () => getSheet(id)),
+      readNow(client, verdictKey(id, maxGb, round), () => askVerdict(id, maxGb)),
       client.invalidateQueries({ queryKey: ["run", id, "item"] }),
     ]);
     client.removeQueries({ queryKey: ["run", id, "verdict"], type: "inactive" });

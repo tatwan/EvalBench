@@ -282,7 +282,7 @@ def test_reading_a_number_stays_fast(kind):
     assert time.perf_counter() - started < 1
 
 
-# ── Found by the review of Stage 2 ────────────────────────
+# ── Answers that were once decided wrongly ────────────────────────
 
 @pytest.mark.parametrize("answer,expected", [
     ("Sydney is the capital of Australia. It is larger than Canberra.", "Canberra"),

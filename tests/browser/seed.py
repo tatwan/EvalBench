@@ -22,7 +22,7 @@ REASONS = {
 }
 SPREAD = (-0.2, -0.1, 0.0, 0.1, 0.2)  # how far each question is from the model's average score
 HTML = '<img src=x onerror="window.__ran=1"><b>bold</b>'
-SETTLE_RUNS = 9
+SETTLE_RUNS = 10
 FIRST_DAY = datetime(2026, 11, 2, 9, 0, tzinfo=timezone.utc)
 
 

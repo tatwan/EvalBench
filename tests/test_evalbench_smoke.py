@@ -119,7 +119,7 @@ def test_legacy_derived_builtin_name_is_normalized_in_dataset_list_and_detail(cl
 
 def test_legacy_custom_named_dataset_with_curated_inline_source_is_deletable(client, db):
     dataset = db_models.GoldenDataset(
-        name="EvalBench MMLU (Subset) Tarek Atwan",
+        name="EvalBench MMLU (Subset) My Copy",
         source="curated-inline",
         schema_version=1,
     )

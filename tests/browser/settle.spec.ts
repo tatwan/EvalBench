@@ -55,6 +55,29 @@ test("undo returns to waiting", async ({ page }) => {
   await expect(card(page).getByRole("listitem")).toHaveCount(1);
 });
 
+test("a second decision counts while the first is still being read back", async ({ page }) => {
+  await show(page, 9);
+  let letGo = () => {}, isHeld = false;
+  const saved = new Promise<void>((done) => { letGo = done; });
+  // The grid as it was after the first decision arrives only when the second one is saved.
+  await page.route("**/sheet", async (route) => {
+    const response = await route.fetch();
+    if (!isHeld) { isHeld = true; await saved; }
+    await route.fulfill({ response });
+  });
+  await press(page, "Right");
+  await asks(page, "llama3.2:3b", 8);
+  const second = page.waitForResponse((r) => r.url().endsWith("/decision"));
+  await press(page, "Right");
+  await second;
+  await page.waitForTimeout(300); // time to ask for the grid again, or to wrongly make do with the old one
+  letGo();
+  await expect(heading(page)).toHaveText(PICKED);
+  await expect(card(page)).toContainText("You settled 2 answers");
+  await expect(card(page).getByRole("button", { name: "Undo llama3.2:3b on question 8" })).toBeVisible();
+  await expect(page.locator(".cell.unk")).toHaveCount(2);
+});
+
 test("skipped answers come last", async ({ page }) => {
   await show(page, 2);
   await press(page, "Skip for now");

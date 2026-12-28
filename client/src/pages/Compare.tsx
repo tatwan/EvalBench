@@ -4,6 +4,7 @@ import { Link, useLocation, useSearch } from "wouter";
 import { Alert } from "@/components/pick/Alert";
 import { ScoresOnly } from "@/components/pick/ScoresOnly";
 import { useSummaries } from "@/hooks/use-library";
+import { readNow } from "@/hooks/use-run";
 import { ApiError, getComparison, type RunSheet, type RunSummary, type Side, type Verdict } from "@/lib/api";
 import type { LiveRun } from "@/lib/live-run";
 import { dayWords, isOld, isOver } from "@/lib/past-runs";
@@ -119,7 +120,7 @@ function Pair({ a, b, onShown }: { a: Side; b: Side; onShown: (shown: boolean) =
 
   async function readAgain(): Promise<{ sheet: RunSheet; verdict: Verdict }> {
     const [now] = await Promise.all([
-      client.fetchQuery({ queryKey: key, queryFn: ask, staleTime: 0 }),
+      readNow(client, key, ask),
       ...[a, b].map((side) => client.invalidateQueries({ queryKey: ["run", side.runId, "item"] })),
     ]);
     return now;

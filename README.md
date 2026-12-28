@@ -1,6 +1,6 @@
 # EvalBench
 
-![evalbench](images/evalbench-8511538.png)
+![EvalBench: find out which local model to use. A map of accuracy against speed, with the pick in yellow](images/evalbench-2-banner.png)
 
 **Find out which local model to use.** EvalBench gives your Ollama models the same questions, checks every answer, and names the one that fits your machine.
 
@@ -14,6 +14,10 @@
 [![License](https://img.shields.io/badge/License-MIT-black)](./README.md)
 
 **Status**: v2.0.0 - names a pick for each task, with every answer to back it up; checks answers by rule, never by a judge; works without the internet.
+
+![A run from start to pick: six models answer in turn, each right answer lifts a dot, and EvalBench names one](images/evalbench-2-run.gif)
+
+*Speeded up. The models and answers are invented.*
 
 ---
 
@@ -97,7 +101,7 @@ The models and answers in these pictures are invented.
 ![A verdict that names a pick, a map of accuracy against speed, and a grid of every answer](images/evalbench-2-verdict.png)
 
 ### A run that is going
-![A run in progress: three of twenty answers are in](images/evalbench-2-running.png)
+![A run in progress: 34 of 60 answers are in](images/evalbench-2-running.png)
 
 ### Setting up a run
 ![New run: the task, the questions, the models and the bar](images/evalbench-2-new-run.png)
@@ -355,8 +359,6 @@ npx playwright test
 The browser tests use a temporary database, invented models and a stand-in for Ollama. They need Playwright's Chromium: `npx playwright install chromium`.
 
 Release notes in GitHub Releases are the canonical changelog for this project.
-
-Both are kept green as part of the active audit/remediation work.
 
 ---
 

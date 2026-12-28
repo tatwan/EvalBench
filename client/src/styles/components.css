@@ -1,4 +1,4 @@
-/* The look of every page, carried over from design/prototype, class names included.
+/* The look of every page.
    Colours, type and motion are in index.css. */
 html{-webkit-text-size-adjust:100%;color-scheme:light}
 html[data-theme=dark]{color-scheme:dark}
@@ -219,7 +219,7 @@ details.card{padding:0 18px}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 
-/* ── added for Stage 2: Models, Datasets, scores only, settling ── */
+/* ── Models, Datasets, scores only, settling ── */
 .lede{color:var(--mut);max-width:62ch;margin-top:6px}
 .top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px 20px;flex-wrap:wrap}
 .tools{display:flex;gap:10px;flex-wrap:wrap}
