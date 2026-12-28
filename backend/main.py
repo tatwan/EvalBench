@@ -3,6 +3,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.database import engine, Base, SessionLocal
+from backend.own_pages import OnlyOurPages
 from backend.routers import ollama as ollama_router
 from backend.routers import models as models_router
 from backend.routers import answers as answers_router
@@ -117,6 +118,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(OnlyOurPages)
 
 
 @app.get("/api/alive")

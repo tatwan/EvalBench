@@ -284,5 +284,6 @@ async def _embed_cloud(db: Session, name: str, texts: list[str]) -> tuple[list[l
     if problem or not client:
         raise RuntimeError(problem or "This provider has no embeddings here.")
     started = time.perf_counter()
-    response = await asyncio.to_thread(client.embeddings.create, model=model or name, input=texts)
+    # What this company needs beside the usual, such as OpenRouter's privacy.
+    response = await asyncio.to_thread(client.embeddings.create, model=model or name, input=texts, extra_body=getattr(client, "extra_body", None))
     return [d.embedding for d in response.data], time.perf_counter() - started

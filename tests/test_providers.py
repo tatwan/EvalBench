@@ -288,6 +288,23 @@ def test_openrouter_is_told_not_to_keep_questions(db, kept, wanted):
     assert (getattr(client, "extra_body", None) or {}).get("provider", {}).get("data_collection") == wanted
 
 
+
+@pytest.mark.parametrize("kept,wanted", [(None, {"provider": {"data_collection": "deny"}}), ("false", None)])
+@pytest.mark.asyncio
+async def test_openrouter_is_told_so_for_finding_text_too(db, monkeypatch, kept, wanted):
+    from types import SimpleNamespace
+    from openai.resources.embeddings import Embeddings
+    from backend.services.generate import _embed_cloud
+    key(db, "openrouter")
+    if kept:
+        db.add(Setting(key="openrouter_private", value=kept))
+        db.commit()
+    sent = {}
+    monkeypatch.setattr(Embeddings, "create", lambda self, **more: sent.update(more) or SimpleNamespace(data=[SimpleNamespace(embedding=[1.0])]))
+    assert (await _embed_cloud(db, "openrouter::birch/finder", ["a"]))[0] == [[1.0]]
+    assert sent["model"] == "birch/finder" and sent.get("extra_body") == wanted
+
+
 # ── Found by the review ───────────────────────────────────
 
 RATE_GROQ = "Rate limit reached for model `x` on tokens per minute (TPM). Please try again in 2s. Need more tokens? Upgrade at https://console.groq.com/settings/billing"
