@@ -173,6 +173,9 @@ async function ask<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json();
 }
 
+/** Whether the server is there. Without a limit, a request to one that hangs would wait for ever. */
+export const isAlive = () => ask<{ ok: boolean }>("/api/alive", { signal: AbortSignal.timeout(6000) });
+
 const send = (method: "POST" | "PUT" | "PATCH", body?: unknown): RequestInit =>
   body === undefined ? { method } : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
 

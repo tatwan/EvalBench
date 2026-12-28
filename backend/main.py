@@ -118,6 +118,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.get("/api/alive")
+async def alive() -> dict[str, bool]:
+    """Asks nothing of the database, so a page can tell a server that is away from one that is at work."""
+    return {"ok": True}
+
+
 app.include_router(ollama_router.router)
 app.include_router(models_router.router)
 app.include_router(arena_router.router)

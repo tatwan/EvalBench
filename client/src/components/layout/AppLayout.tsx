@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { Icon } from "@/components/pick/Icon";
 import { useCompanies } from "@/hooks/use-library";
+import { isAlive } from "@/lib/api";
 import { needsYou } from "@/lib/providers";
 
 const under = (...starts: string[]) => (path: string) => starts.some((start) => path === start || path.startsWith(`${start}/`));
@@ -15,6 +17,29 @@ const GROUPS = [
 ];
 
 const current = (yes: boolean) => (yes ? "page" as const : undefined);
+
+/** Every page needs the server. When it is away, this says so instead of leaving the page to wait, and reads everything again when it is back. */
+function ServerAway() {
+  const client = useQueryClient();
+  const { isError } = useQuery({ queryKey: ["alive"], queryFn: isAlive, staleTime: 0, refetchInterval: (query) => (query.state.status === "error" ? 3000 : 15_000) });
+  const was = useRef(isError);
+  useEffect(() => {
+    if (was.current && !isError) {
+      const others = { predicate: (query: { queryKey: readonly unknown[] }) => query.queryKey[0] !== "alive" };
+      // What was asked of the server that hung will never be answered, so it is dropped before asking again.
+      client.cancelQueries(others).then(() => client.invalidateQueries(others));
+    }
+    was.current = isError;
+  }, [isError, client]);
+  if (!isError) return null;
+  return (
+    <div className="alert away" role="alert">
+      <span>
+        <b>EvalBench’s server does not answer, so this page has nothing to show.</b> Your runs are still saved. Look at the terminal where you started EvalBench. Stop it with Control and C, then start it again with <code className="mono">npm run dev</code>. If it says that the address is in use, an earlier EvalBench is still open in another terminal: stop that one first. This page goes on by itself.
+      </span>
+    </div>
+  );
+}
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const [path] = useLocation();
@@ -61,7 +86,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           ))}
         </div>
       </nav>
-      <main ref={main} tabIndex={-1}>{children}</main>
+      <main ref={main} tabIndex={-1}><ServerAway />{children}</main>
     </div>
   );
 }

@@ -568,3 +568,9 @@ textarea.field{resize:vertical;line-height:1.4;overflow-wrap:anywhere}
   .parts{gap:2px}
   .parts a{padding:9px 12px}
 }
+
+/* ── the server is away ── */
+.away{margin-bottom:20px}
+.away span{max-width:90ch}
+/* Nothing is being read then, so the page does not say so. */
+.away~.page .slab.hold{display:none}

@@ -6,7 +6,7 @@
   "scripts": {
     "dev:frontend": "vite",
     "dev:backend": "uv run python -m uvicorn backend.main:app --port 8001 --reload",
-    "dev": "concurrently -n 'frontend,backend' -c 'cyan,yellow' 'npm run dev:frontend' 'npm run dev:backend'",
+    "dev": "concurrently --kill-others-on-fail -n 'frontend,backend' -c 'cyan,yellow' 'npm run dev:frontend' 'npm run dev:backend'",
     "build": "vite build",
     "check": "tsc",
     "py:install": "uv sync"
